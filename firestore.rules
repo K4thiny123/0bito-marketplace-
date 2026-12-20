@@ -130,6 +130,20 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidCartActivity(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 80 &&
+             data.buyerEmail is string && data.buyerEmail.size() <= 120 &&
+             isValidId(data.productId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.pricePhp is int && data.pricePhp >= 1 && data.pricePhp <= 500000 &&
+             data.imageKey in ['hero_fishing', 'gear_rod_reel', 'gear_lures', 'gear_tackle_line'] &&
+             data.quantity is int && data.quantity >= 1 && data.quantity <= 99 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     // --- USERS (OWNER-ONLY PII ISOLATION) ---
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -194,7 +208,7 @@ service cloud.firestore {
 
       // --- ORDERS (WITH TERMINAL STATE LOCK) ---
       match /orders/{orderId} {
-        allow get: if isOwner(userId) && isValidId(orderId);
+        allow get: if (isOwner(userId) || isAdmin()) && isValidId(orderId);
         allow list: if isOwner(userId);
 
         allow create: if isOwner(userId) &&
@@ -210,7 +224,7 @@ service cloud.firestore {
                          ) &&
                          isValidOrderRecord(incoming());
 
-        allow update: if isOwner(userId) &&
+        allow update: if (isOwner(userId) || isAdmin()) &&
                          isValidId(orderId) &&
                          isValidOrderRecord(incoming()) &&
                          incoming().userId == existing().userId &&
@@ -288,6 +302,66 @@ service cloud.firestore {
                                incoming().keys().hasAll(['ownerId', 'shopName', 'announcement', 'gcashName', 'gcashNumber', 'gcashQrBase64', 'contactPhone', 'socialLink', 'updatedAt']) &&
                                incoming().keys().hasOnly(['ownerId', 'shopName', 'announcement', 'gcashName', 'gcashNumber', 'gcashQrBase64', 'contactPhone', 'socialLink', 'updatedAt']) &&
                                isValidStoreConfig(incoming());
+
+      allow delete: if false;
+    }
+
+    // --- LIVE BUYER CART ACTIVITY (OWNER-ADMIN LIVE READ, BUYER WRITES OWN ONLY) ---
+    match /cartActivity/{activityId} {
+      allow get: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       activityId.size() >= 3 && activityId.size() <= 260 &&
+                       incoming().userId == request.auth.uid &&
+                       activityId == request.auth.uid + '_' + incoming().productId &&
+                       incoming().keys().hasAll(['userId', 'buyerName', 'buyerEmail', 'productId', 'title', 'category', 'pricePhp', 'imageKey', 'quantity', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'buyerName', 'buyerEmail', 'productId', 'title', 'category', 'pricePhp', 'imageKey', 'quantity', 'createdAt', 'updatedAt']) &&
+                       isValidCartActivity(incoming());
+
+      allow update: if isSignedIn() &&
+                       existing().userId == request.auth.uid &&
+                       incoming().userId == existing().userId &&
+                       incoming().productId == existing().productId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['buyerName', 'buyerEmail', 'quantity', 'pricePhp', 'title', 'updatedAt']) &&
+                       isValidCartActivity(incoming());
+
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // --- STORE ORDERS MIRROR (OWNER-ADMIN LIVE READ ALL, BUYER CREATES & READS OWN) ---
+    match /storeOrders/{orderId} {
+      allow get: if (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid)) && isValidId(orderId);
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(orderId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().totalPhp == incoming().subtotalPhp + incoming().shippingPhp &&
+                       incoming().keys().hasAll(['userId', 'orderNumber', 'buyerName', 'contactNumber', 'shippingAddress', 'paymentMethod', 'paymentRef', 'paymentStatus', 'itemsSummary', 'itemLines', 'itemCount', 'subtotalPhp', 'shippingPhp', 'totalPhp', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'orderNumber', 'buyerName', 'contactNumber', 'shippingAddress', 'paymentMethod', 'paymentRef', 'paymentStatus', 'itemsSummary', 'itemLines', 'itemCount', 'subtotalPhp', 'shippingPhp', 'totalPhp', 'status', 'createdAt', 'updatedAt']) &&
+                       (
+                         (incoming().paymentMethod == 'GCash' && incoming().paymentRef.size() >= 6 && incoming().paymentStatus == 'approved') ||
+                         (incoming().paymentMethod != 'GCash' && incoming().paymentStatus == 'unpaid')
+                       ) &&
+                       isValidOrderRecord(incoming());
+
+      allow update: if (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid)) &&
+                       isValidId(orderId) &&
+                       isValidOrderRecord(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().orderNumber == existing().orderNumber &&
+                       incoming().createdAt == existing().createdAt &&
+                       existing().status != 'delivered' &&
+                       existing().status != 'cancelled' &&
+                       (
+                         (existing().status == 'pending' && incoming().status in ['packed', 'cancelled']) ||
+                         (existing().status == 'packed' && incoming().status in ['shipped', 'cancelled']) ||
+                         (existing().status == 'shipped' && incoming().status == 'delivered')
+                       ) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
 
       allow delete: if false;
     }

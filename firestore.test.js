@@ -400,3 +400,118 @@ test("GCash orders auto-approve and storeConfig/sellerPayment enforce owner-only
   }));
   await assertFails(bobDb.collection("storeConfig").doc("main").delete());
 });
+
+test("Remote buyer cartActivity and storeOrders are live for owner and blocked for other buyers", async () => {
+  const ownerDb = testEnv.authenticatedContext(ALICE_UID, ALICE_CLAIMS).firestore();
+  const buyerDb = testEnv.authenticatedContext(BOB_UID, BOB_CLAIMS).firestore();
+  const otherDb = testEnv.authenticatedContext("charlie_buyer_3", {
+    email: "charlie@example.com",
+    email_verified: true,
+  }).firestore();
+  const now = new Date(Date.now() - 2000);
+  const actId = `${BOB_UID}_obito_rod_1`;
+
+  // Buyer writes own cartActivity mirror
+  await assertSucceeds(
+    buyerDb.collection("cartActivity").doc(actId).set({
+      userId: BOB_UID,
+      buyerName: "Bob Angler",
+      buyerEmail: "buyer@example.com",
+      productId: "obito_rod_1",
+      title: "Kuro Carbon Spinning Rod 7ft",
+      category: "Rods",
+      pricePhp: 2499,
+      imageKey: "gear_rod_reel",
+      quantity: 2,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Buyer CANNOT spoof another buyer's cartActivity ID
+  await assertFails(
+    otherDb.collection("cartActivity").doc(actId).set({
+      userId: "charlie_buyer_3",
+      buyerName: "Charlie",
+      buyerEmail: "charlie@example.com",
+      productId: "obito_rod_1",
+      title: "Spoof",
+      category: "Rods",
+      pricePhp: 100,
+      imageKey: "gear_rod_reel",
+      quantity: 1,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Buyers CANNOT list all cartActivity; ONLY owner can list
+  await assertFails(buyerDb.collection("cartActivity").get());
+  await assertFails(otherDb.collection("cartActivity").get());
+  await assertFails(otherDb.collection("cartActivity").doc(actId).get());
+  await assertSucceeds(ownerDb.collection("cartActivity").get());
+
+  // Buyer updates own quantity; other buyer cannot update or delete
+  await assertSucceeds(
+    buyerDb.collection("cartActivity").doc(actId).update({
+      quantity: 3,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(otherDb.collection("cartActivity").doc(actId).delete());
+
+  // Buyer places remote order mirrored to storeOrders
+  const bobOrder = {
+    userId: BOB_UID,
+    orderNumber: "OBT-554433",
+    buyerName: "Bob Angler",
+    contactNumber: "09170001111",
+    shippingAddress: "Davao City Pier 4",
+    paymentMethod: "GCash",
+    paymentRef: "998877665544",
+    paymentStatus: "approved",
+    itemsSummary: "3x Kuro Carbon Spinning Rod 7ft",
+    itemLines: ["3x Kuro Carbon Spinning Rod 7ft (₱7,497)"],
+    itemCount: 3,
+    subtotalPhp: 7497,
+    shippingPhp: 0,
+    totalPhp: 7497,
+    status: "pending",
+    createdAt: now,
+    updatedAt: now,
+  };
+  await assertSucceeds(
+    buyerDb.collection("users").doc(BOB_UID).collection("orders").doc("bob_ord_1").set(bobOrder)
+  );
+  await assertSucceeds(
+    buyerDb.collection("storeOrders").doc("bob_ord_1").set(bobOrder)
+  );
+
+  // Other buyer CANNOT read storeOrders or Bob's order
+  await assertFails(buyerDb.collection("storeOrders").get());
+  await assertFails(otherDb.collection("storeOrders").get());
+  await assertFails(otherDb.collection("storeOrders").doc("bob_ord_1").get());
+
+  // Owner CAN list storeOrders, read Bob's order, and advance status on both docs
+  await assertSucceeds(ownerDb.collection("storeOrders").get());
+  await assertSucceeds(ownerDb.collection("users").doc(BOB_UID).collection("orders").doc("bob_ord_1").get());
+  await assertSucceeds(
+    ownerDb.collection("storeOrders").doc("bob_ord_1").update({
+      status: "packed",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+  await assertSucceeds(
+    ownerDb.collection("users").doc(BOB_UID).collection("orders").doc("bob_ord_1").update({
+      status: "packed",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+  // Owner CANNOT skip state machine directly to delivered
+  await assertFails(
+    ownerDb.collection("storeOrders").doc("bob_ord_1").update({
+      status: "delivered",
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+});

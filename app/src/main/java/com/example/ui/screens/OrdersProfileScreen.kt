@@ -88,6 +88,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.CartActivity
 import com.example.data.FavoriteItem
 import com.example.data.GearConstants
 import com.example.data.OrderRecord
@@ -97,6 +98,7 @@ import com.example.data.SellerPaymentProfile
 import com.example.data.StoreConfig
 import com.example.data.UserProfile
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.LiveCartsPanel
 import com.example.ui.components.OrderStatusChip
 import com.example.ui.components.QrCodeZoomDialog
 import com.example.ui.components.decodeBase64ToImageBitmap
@@ -107,10 +109,18 @@ import kotlinx.coroutines.launch
 @Composable
 fun OrdersScreen(
     orders: List<OrderRecord>,
+    isSellerAdmin: Boolean = false,
+    ownerUserId: String = "",
+    liveCartItems: List<CartActivity> = emptyList(),
     onAdvanceStatus: (OrderRecord, OrderStatus) -> Unit,
     onExploreShop: () -> Unit
 ) {
+    val context = LocalContext.current
+    var ownerMode by remember { mutableStateOf("Orders") }
     var filter by remember { mutableStateOf("All") }
+    val activeBuyerCartCount = remember(liveCartItems) {
+        liveCartItems.map { it.userId }.distinct().size
+    }
     val filtered = remember(orders, filter) {
         when (filter) {
             "Active" -> orders.filter {
@@ -136,33 +146,77 @@ fun OrdersScreen(
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
             Text(
-                text = "Orders & Deliveries",
+                text = if (isSellerAdmin) "Store Orders & Live Carts" else "Orders & Deliveries",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = "${orders.size} total ${if (orders.size == 1) "order" else "orders"} on Obito Marketplace",
+                text = if (isSellerAdmin) {
+                    "${orders.size} customer ${if (orders.size == 1) "order" else "orders"} • $activeBuyerCartCount live ${if (activeBuyerCartCount == 1) "cart" else "carts"}"
+                } else {
+                    "${orders.size} total ${if (orders.size == 1) "order" else "orders"} on Obito Marketplace"
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("All", "Active", "Completed").forEach { tab ->
+
+            if (isSellerAdmin) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FilterChip(
-                        selected = filter == tab,
-                        onClick = { filter = tab },
-                        label = { Text(tab) },
+                        selected = ownerMode == "Orders",
+                        onClick = { ownerMode = "Orders" },
+                        label = { Text("Orders (${orders.size})") },
                         shape = RoundedCornerShape(50.dp),
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                        )
+                            selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondary
+                        ),
+                        modifier = Modifier.testTag("owner_tab_orders")
                     )
+                    FilterChip(
+                        selected = ownerMode == "Carts",
+                        onClick = { ownerMode = "Carts" },
+                        label = { Text("Live Carts ($activeBuyerCartCount)") },
+                        shape = RoundedCornerShape(50.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.tertiary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onTertiary
+                        ),
+                        modifier = Modifier.testTag("owner_tab_live_carts")
+                    )
+                }
+            }
+
+            if (!isSellerAdmin || ownerMode == "Orders") {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("All", "Active", "Completed").forEach { tab ->
+                        FilterChip(
+                            selected = filter == tab,
+                            onClick = { filter = tab },
+                            label = { Text(tab) },
+                            shape = RoundedCornerShape(50.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        )
+                    }
                 }
             }
         }
 
-        if (filtered.isEmpty()) {
+        if (isSellerAdmin && ownerMode == "Carts") {
+            LiveCartsPanel(
+                cartActivities = liveCartItems,
+                ownerUserId = ownerUserId,
+                modifier = Modifier.weight(1f)
+            )
+        } else if (filtered.isEmpty()) {
             EmptyStatePanel(
                 icon = Icons.Rounded.ReceiptLong,
                 title = stringResource(R.string.empty_orders_title),
@@ -236,8 +290,48 @@ fun OrdersScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
+                            }
+
+                            if (isSellerAdmin && order.contactNumber.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Phone,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = order.contactNumber,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            clipboard.setPrimaryClip(ClipData.newPlainText("Buyer Phone", order.contactNumber))
+                                            Toast.makeText(context, "Copied ${order.contactNumber}", Toast.LENGTH_SHORT).show()
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentCopy,
+                                            contentDescription = "Copy buyer phone number",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
                             }
 
                             Row(

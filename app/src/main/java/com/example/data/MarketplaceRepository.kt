@@ -36,6 +36,20 @@ class MarketplaceRepository(private val db: FirebaseFirestore) {
         return uid
     }
 
+    private fun currentBuyerName(): String {
+        val user = auth.currentUser
+        val name = user?.displayName?.trim()?.takeIf { it.isNotBlank() }
+            ?: user?.email?.substringBefore("@")?.trim()?.takeIf { it.isNotBlank() }
+            ?: "Angler"
+        return name.take(80)
+    }
+
+    private fun currentBuyerEmail(): String =
+        auth.currentUser?.email?.trim()?.take(120).orEmpty()
+
+    private fun cartActivityDocId(uid: String, productId: String): String =
+        "${uid}_$productId"
+
     private fun <T> Flow<T>.logAndRethrow(operationType: OperationType, path: String, expectedUid: String): Flow<T> =
         catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
@@ -237,38 +251,87 @@ class MarketplaceRepository(private val db: FirebaseFirestore) {
             val safeProdId = sanitizeId(product.id)
             docPath = "users/$uid/cartItems/$safeProdId"
             val docRef = db.collection("users").document(uid).collection("cartItems").document(safeProdId)
+            val actRef = db.collection("cartActivity").document(cartActivityDocId(uid, safeProdId))
             val existingSnap = docRef.get().await()
-            if (existingSnap.exists()) {
+            val existingActSnap = actRef.get().await()
+            val safeTitle = product.title.trim().take(100).ifBlank { "Fishing Gear" }
+            val safeCategory = product.category.take(40).ifBlank { "Tackle" }
+            val safePrice = product.pricePhp.coerceIn(1L, 500_000L)
+            val safeImageKey = product.imageKey.takeIf { key ->
+                GearConstants.IMAGE_PRESETS.any { it.key == key }
+            } ?: GearConstants.defaultImageKeyForCategory(product.category)
+            val buyerName = currentBuyerName()
+            val buyerEmail = currentBuyerEmail()
+            val batch = db.batch()
+
+            val nextQty = if (existingSnap.exists()) {
                 val currentQty = (existingSnap.data?.get("quantity") as? Number)?.toLong() ?: 1L
-                val nextQty = (currentQty + quantityToAdd).coerceIn(1L, 99L)
-                docRef.update(
+                (currentQty + quantityToAdd).coerceIn(1L, 99L)
+            } else {
+                quantityToAdd.coerceIn(1L, 99L)
+            }
+
+            if (existingSnap.exists()) {
+                batch.update(
+                    docRef,
                     mapOf(
                         "quantity" to nextQty,
-                        "pricePhp" to product.pricePhp.coerceIn(1L, 500_000L),
-                        "title" to product.title.take(100),
+                        "pricePhp" to safePrice,
+                        "title" to safeTitle,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
-                ).await()
+                )
             } else {
-                val safeImageKey = product.imageKey.takeIf { key ->
-                    GearConstants.IMAGE_PRESETS.any { it.key == key }
-                } ?: GearConstants.defaultImageKeyForCategory(product.category)
-                docRef.set(
+                batch.set(
+                    docRef,
                     mapOf(
                         "userId" to uid,
                         "productId" to safeProdId,
-                        "title" to product.title.trim().take(100).ifBlank { "Fishing Gear" },
-                        "category" to product.category.take(40).ifBlank { "Tackle" },
-                        "pricePhp" to product.pricePhp.coerceIn(1L, 500_000L),
+                        "title" to safeTitle,
+                        "category" to safeCategory,
+                        "pricePhp" to safePrice,
                         "imageKey" to safeImageKey,
                         "sellerId" to sanitizeId(product.sellerId.ifBlank { GearConstants.OFFICIAL_SELLER_ID }),
                         "sellerName" to product.sellerName.take(80).ifBlank { GearConstants.OFFICIAL_SELLER_NAME },
-                        "quantity" to quantityToAdd.coerceIn(1L, 99L),
+                        "quantity" to nextQty,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
-                ).await()
+                )
             }
+
+            if (existingActSnap.exists()) {
+                batch.update(
+                    actRef,
+                    mapOf(
+                        "buyerName" to buyerName,
+                        "buyerEmail" to buyerEmail,
+                        "quantity" to nextQty,
+                        "pricePhp" to safePrice,
+                        "title" to safeTitle,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            } else {
+                batch.set(
+                    actRef,
+                    mapOf(
+                        "userId" to uid,
+                        "buyerName" to buyerName,
+                        "buyerEmail" to buyerEmail,
+                        "productId" to safeProdId,
+                        "title" to safeTitle,
+                        "category" to safeCategory,
+                        "pricePhp" to safePrice,
+                        "imageKey" to safeImageKey,
+                        "quantity" to nextQty,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+
+            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -284,16 +347,34 @@ class MarketplaceRepository(private val db: FirebaseFirestore) {
             val uid = requireUserId()
             docPath = "users/$uid/cartItems/$productId"
             val docRef = db.collection("users").document(uid).collection("cartItems").document(productId)
+            val actRef = db.collection("cartActivity").document(cartActivityDocId(uid, productId))
+            val batch = db.batch()
             if (quantity <= 0L) {
-                docRef.delete().await()
+                batch.delete(docRef)
+                batch.delete(actRef)
             } else {
-                docRef.update(
+                val safeQty = quantity.coerceIn(1L, 99L)
+                batch.update(
+                    docRef,
                     mapOf(
-                        "quantity" to quantity.coerceIn(1L, 99L),
+                        "quantity" to safeQty,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
-                ).await()
+                )
+                val actSnap = actRef.get().await()
+                if (actSnap.exists()) {
+                    batch.update(
+                        actRef,
+                        mapOf(
+                            "buyerName" to currentBuyerName(),
+                            "buyerEmail" to currentBuyerEmail(),
+                            "quantity" to safeQty,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
             }
+            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -308,7 +389,12 @@ class MarketplaceRepository(private val db: FirebaseFirestore) {
         return try {
             val uid = requireUserId()
             docPath = "users/$uid/cartItems/$productId"
-            db.collection("users").document(uid).collection("cartItems").document(productId).delete().await()
+            val docRef = db.collection("users").document(uid).collection("cartItems").document(productId)
+            val actRef = db.collection("cartActivity").document(cartActivityDocId(uid, productId))
+            val batch = db.batch()
+            batch.delete(docRef)
+            batch.delete(actRef)
+            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -316,6 +402,21 @@ class MarketplaceRepository(private val db: FirebaseFirestore) {
             handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
+    }
+
+    // --- OWNER-ONLY LIVE BUYER CART ACTIVITY ---
+    fun observeAllCartActivity(): Flow<List<CartActivity>> = flow {
+        val uid = requireUserId()
+        val path = "cartActivity"
+        emitAll(
+            db.collection("cartActivity")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(CartActivity::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+                }
+                .logAndRethrow(OperationType.LIST, path, uid)
+        )
     }
 
     // --- FAVORITES ---
@@ -383,6 +484,20 @@ class MarketplaceRepository(private val db: FirebaseFirestore) {
         )
     }
 
+    fun observeAllStoreOrders(): Flow<List<OrderRecord>> = flow {
+        val uid = requireUserId()
+        val path = "storeOrders"
+        emitAll(
+            db.collection("storeOrders")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(OrderRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .logAndRethrow(OperationType.LIST, path, uid)
+        )
+    }
+
     suspend fun placeOrder(
         cartItems: List<CartItem>,
         buyerName: String,
@@ -421,33 +536,36 @@ class MarketplaceRepository(private val db: FirebaseFirestore) {
             val orderNumber = "OBT-${Random.nextInt(100000, 999999)}"
 
             val orderRef = db.collection("users").document(uid).collection("orders").document()
+            val storeOrderRef = db.collection("storeOrders").document(orderRef.id)
             docPath = orderRef.path
-            val batch = db.batch()
-            batch.set(
-                orderRef,
-                mapOf(
-                    "userId" to uid,
-                    "orderNumber" to orderNumber,
-                    "buyerName" to cleanName,
-                    "contactNumber" to cleanPhone,
-                    "shippingAddress" to cleanAddress,
-                    "paymentMethod" to paymentMethod,
-                    "paymentRef" to cleanPaymentRef,
-                    "paymentStatus" to resolvedPaymentStatus,
-                    "itemsSummary" to summary.ifBlank { "Fishing Gear Order" },
-                    "itemLines" to lines,
-                    "itemCount" to itemCount,
-                    "subtotalPhp" to subtotal,
-                    "shippingPhp" to shipping,
-                    "totalPhp" to total,
-                    "status" to OrderStatus.PENDING.wireValue,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
+            val orderPayload = mapOf(
+                "userId" to uid,
+                "orderNumber" to orderNumber,
+                "buyerName" to cleanName,
+                "contactNumber" to cleanPhone,
+                "shippingAddress" to cleanAddress,
+                "paymentMethod" to paymentMethod,
+                "paymentRef" to cleanPaymentRef,
+                "paymentStatus" to resolvedPaymentStatus,
+                "itemsSummary" to summary.ifBlank { "Fishing Gear Order" },
+                "itemLines" to lines,
+                "itemCount" to itemCount,
+                "subtotalPhp" to subtotal,
+                "shippingPhp" to shipping,
+                "totalPhp" to total,
+                "status" to OrderStatus.PENDING.wireValue,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
             )
+            val batch = db.batch()
+            batch.set(orderRef, orderPayload)
+            batch.set(storeOrderRef, orderPayload)
             cartItems.forEach { cartItem ->
-                val cartRef = db.collection("users").document(uid).collection("cartItems").document(cartItem.id.ifBlank { cartItem.productId })
+                val prodDocId = cartItem.id.ifBlank { cartItem.productId }
+                val cartRef = db.collection("users").document(uid).collection("cartItems").document(prodDocId)
+                val actRef = db.collection("cartActivity").document(cartActivityDocId(uid, prodDocId))
                 batch.delete(cartRef)
+                batch.delete(actRef)
             }
             batch.commit().await()
             Result.success(orderNumber)
@@ -459,18 +577,36 @@ class MarketplaceRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun advanceOrderStatus(orderId: String, nextStatus: OrderStatus): Result<Unit> {
-        var docPath = "users/unknown/orders/$orderId"
+    suspend fun advanceOrderStatus(order: OrderRecord, nextStatus: OrderStatus): Result<Unit> {
+        var docPath = "storeOrders/${order.id}"
         return try {
             val uid = requireUserId()
-            docPath = "users/$uid/orders/$orderId"
-            db.collection("users").document(uid).collection("orders").document(orderId)
-                .update(
-                    mapOf(
-                        "status" to nextStatus.wireValue,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+            val buyerUid = order.userId.ifBlank { uid }
+            val userOrderRef = db.collection("users").document(buyerUid).collection("orders").document(order.id)
+            val storeOrderRef = db.collection("storeOrders").document(order.id)
+            docPath = userOrderRef.path
+
+            val updatePayload = mapOf(
+                "status" to nextStatus.wireValue,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val userSnap = userOrderRef.get().await()
+            val storeSnap = storeOrderRef.get().await()
+            val batch = db.batch()
+            var hasWrites = false
+            if (userSnap.exists()) {
+                batch.update(userOrderRef, updatePayload)
+                hasWrites = true
+            }
+            if (storeSnap.exists()) {
+                batch.update(storeOrderRef, updatePayload)
+                hasWrites = true
+            }
+            if (hasWrites) {
+                batch.commit().await()
+            } else {
+                throw IllegalStateException("Order could not be found.")
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

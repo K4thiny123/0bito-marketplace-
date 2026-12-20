@@ -186,6 +186,23 @@ data class CartItem(
 
 @Keep
 @IgnoreExtraProperties
+data class CartActivity(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val buyerName: String = "",
+    val buyerEmail: String = "",
+    val productId: String = "",
+    val title: String = "",
+    val category: String = "Rods",
+    val pricePhp: Long = 0L,
+    val imageKey: String = "gear_rod_reel",
+    val quantity: Long = 1L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class FavoriteItem(
     @DocumentId val id: String = "",
     val userId: String = "",

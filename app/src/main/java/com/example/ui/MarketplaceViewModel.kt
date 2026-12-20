@@ -2,6 +2,7 @@ package com.example.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.CartActivity
 import com.example.data.CartItem
 import com.example.data.FavoriteItem
 import com.example.data.GearConstants
@@ -97,6 +98,63 @@ class MarketplaceViewModel(
         "Unable to load orders.",
         repository.observeOrders()
     )
+
+    val storeOrdersState: StateFlow<UiState<List<OrderRecord>>> = if (isSellerAdmin) {
+        unwrapAndCatch(
+            "Unable to load customer orders.",
+            repository.observeAllStoreOrders()
+        )
+    } else {
+        MutableStateFlow(UiState.Success(emptyList()))
+    }
+
+    val liveCartActivityState: StateFlow<UiState<List<CartActivity>>> = if (isSellerAdmin) {
+        unwrapAndCatch(
+            "Unable to load live buyer carts.",
+            repository.observeAllCartActivity()
+        )
+    } else {
+        MutableStateFlow(UiState.Success(emptyList()))
+    }
+
+    val visibleOrders: StateFlow<List<OrderRecord>> = if (isSellerAdmin) {
+        combine(storeOrdersState, ordersState) { storeState, myState ->
+            val storeList = (storeState as? UiState.Success)?.data.orEmpty()
+            val myList = (myState as? UiState.Success)?.data.orEmpty()
+            (storeList + myList.filter { mine -> storeList.none { it.id == mine.id } })
+                .sortedByDescending { it.createdAt?.seconds ?: 0L }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+    } else {
+        ordersState.map { (it as? UiState.Success)?.data.orEmpty() }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = emptyList()
+            )
+    }
+
+    val ownerOrdersBadgeCount: StateFlow<Int> = if (isSellerAdmin) {
+        combine(visibleOrders, liveCartActivityState) { ordersList, cartActState ->
+            val pendingOrders = ordersList.count {
+                OrderStatus.fromWire(it.status) == OrderStatus.PENDING
+            }
+            val activeCartBuyers = (cartActState as? UiState.Success)?.data
+                ?.map { it.userId }
+                ?.distinct()
+                ?.size ?: 0
+            pendingOrders + activeCartBuyers
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = 0
+        )
+    } else {
+        MutableStateFlow(0)
+    }
 
     val profileState: StateFlow<UiState<UserProfile?>> = unwrapAndCatch(
         "Unable to load account profile.",
@@ -291,7 +349,7 @@ class MarketplaceViewModel(
 
     fun advanceOrderStatus(order: OrderRecord, nextStatus: OrderStatus) {
         viewModelScope.launch {
-            val result = repository.advanceOrderStatus(order.id, nextStatus)
+            val result = repository.advanceOrderStatus(order, nextStatus)
             _snackbarMessage.value = result.fold(
                 onSuccess = { "Order marked as ${nextStatus.label}" },
                 onFailure = { friendlyFirestoreMessage(it, "Unable to update order status.") }

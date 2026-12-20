@@ -176,7 +176,9 @@ private fun ObitoMainScaffold(
 
     val cartState by viewModel.cartState.collectAsStateWithLifecycle()
     val sellerState by viewModel.sellerProductsState.collectAsStateWithLifecycle()
-    val ordersState by viewModel.ordersState.collectAsStateWithLifecycle()
+    val visibleOrders by viewModel.visibleOrders.collectAsStateWithLifecycle()
+    val liveCartActivityState by viewModel.liveCartActivityState.collectAsStateWithLifecycle()
+    val ownerOrdersBadgeCount by viewModel.ownerOrdersBadgeCount.collectAsStateWithLifecycle()
     val favoritesState by viewModel.favoritesState.collectAsStateWithLifecycle()
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
     val storeConfigState by viewModel.storeConfigState.collectAsStateWithLifecycle()
@@ -185,7 +187,7 @@ private fun ObitoMainScaffold(
 
     val cartItems = (cartState as? UiState.Success)?.data.orEmpty()
     val sellerProducts = (sellerState as? UiState.Success)?.data.orEmpty()
-    val orders = (ordersState as? UiState.Success)?.data.orEmpty()
+    val liveCartItems = (liveCartActivityState as? UiState.Success)?.data.orEmpty()
     val favorites = (favoritesState as? UiState.Success)?.data.orEmpty()
     val profile = (profileState as? UiState.Success)?.data
     val storeConfig = (storeConfigState as? UiState.Success)?.data
@@ -228,7 +230,8 @@ private fun ObitoMainScaffold(
                                     TabIconWithBadge(
                                         tab = tab,
                                         selected = selected,
-                                        cartCount = cartBadgeCount
+                                        cartCount = cartBadgeCount,
+                                        ordersAlertCount = if (isSellerAdmin) ownerOrdersBadgeCount else 0
                                     )
                                 },
                                 label = {
@@ -269,7 +272,8 @@ private fun ObitoMainScaffold(
                                     TabIconWithBadge(
                                         tab = tab,
                                         selected = selected,
-                                        cartCount = cartBadgeCount
+                                        cartCount = cartBadgeCount,
+                                        ordersAlertCount = if (isSellerAdmin) ownerOrdersBadgeCount else 0
                                     )
                                 },
                                 label = { Text(stringResource(tab.labelRes)) }
@@ -347,7 +351,10 @@ private fun ObitoMainScaffold(
                     }
                     composable(ROUTE_ORDERS) {
                         OrdersScreen(
-                            orders = orders,
+                            orders = visibleOrders,
+                            isSellerAdmin = isSellerAdmin,
+                            ownerUserId = viewModel.currentUserId,
+                            liveCartItems = liveCartItems,
                             onAdvanceStatus = viewModel::advanceOrderStatus,
                             onExploreShop = { navigateToTab(ROUTE_SHOP) }
                         )
@@ -362,7 +369,7 @@ private fun ObitoMainScaffold(
                             paymentProfile = myPaymentProfile,
                             favorites = favorites,
                             listingCount = sellerProducts.size,
-                            orderCount = orders.size,
+                            orderCount = visibleOrders.size,
                             isBusy = isBusy,
                             onSaveProfile = { name, shop, phone, address ->
                                 viewModel.saveProfile(name, shop, phone, address)
@@ -397,17 +404,31 @@ private fun ObitoMainScaffold(
 private fun TabIconWithBadge(
     tab: NavTab,
     selected: Boolean,
-    cartCount: Int
+    cartCount: Int,
+    ordersAlertCount: Int = 0
 ) {
     val icon = if (selected) tab.selectedIcon else tab.unselectedIcon
-    if (tab.route == ROUTE_CART && cartCount > 0) {
+    val badgeCount = when (tab.route) {
+        ROUTE_CART -> cartCount
+        ROUTE_ORDERS -> ordersAlertCount
+        else -> 0
+    }
+    if (badgeCount > 0) {
         BadgedBox(
             badge = {
                 Badge(
-                    containerColor = MaterialTheme.colorScheme.secondary,
-                    contentColor = MaterialTheme.colorScheme.onSecondary
+                    containerColor = if (tab.route == ROUTE_ORDERS) {
+                        MaterialTheme.colorScheme.tertiary
+                    } else {
+                        MaterialTheme.colorScheme.secondary
+                    },
+                    contentColor = if (tab.route == ROUTE_ORDERS) {
+                        MaterialTheme.colorScheme.onTertiary
+                    } else {
+                        MaterialTheme.colorScheme.onSecondary
+                    }
                 ) {
-                    Text(if (cartCount > 99) "99+" else cartCount.toString())
+                    Text(if (badgeCount > 99) "99+" else badgeCount.toString())
                 }
             }
         ) {

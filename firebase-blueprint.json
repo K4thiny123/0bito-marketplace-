@@ -125,6 +125,25 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "shopName", "announcement", "gcashName", "gcashNumber", "gcashQrBase64", "contactPhone", "socialLink", "updatedAt"]
+    },
+    "CartActivity": {
+      "title": "CartActivity",
+      "description": "Live mirror of a buyer's active cart item visible exclusively to the store owner.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "buyerName": { "type": "string" },
+        "buyerEmail": { "type": "string" },
+        "productId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "pricePhp": { "type": "integer" },
+        "imageKey": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "buyerName", "buyerEmail", "productId", "title", "category", "pricePhp", "imageKey", "quantity", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -155,6 +174,14 @@
     "/storeConfig/{configId}": {
       "schema": { "$ref": "#/entities/StoreConfig" },
       "description": "Official store announcement, GCash QR, and contact details (owner-only write, signed-in read)."
+    },
+    "/cartActivity/{activityId}": {
+      "schema": { "$ref": "#/entities/CartActivity" },
+      "description": "Live buyer cart feed readable only by the store owner; buyers write only their own items."
+    },
+    "/storeOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderRecord" },
+      "description": "Store-wide mirror of customer orders readable in real time by the store owner."
     }
   }
 }
