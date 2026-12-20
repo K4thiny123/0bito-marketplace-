@@ -625,3 +625,969 @@ a {
     width: 100%;
   }
 }
+
+/* ======================================================
+   Interactive Animated App Tour ("Video" with Voiceover)
+   ====================================================== */
+.tour-section {
+  background: linear-gradient(180deg, #071928 0%, #0B253A 55%, #081F31 100%);
+  color: #FFFFFF;
+  position: relative;
+  overflow: hidden;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.tour-section::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 20% 25%, rgba(79, 209, 197, 0.14), transparent 42%),
+    radial-gradient(circle at 82% 75%, rgba(224, 83, 36, 0.15), transparent 40%);
+  pointer-events: none;
+}
+
+.tour-section .container {
+  position: relative;
+  z-index: 1;
+}
+
+.tour-section .eyebrow {
+  background: rgba(79, 209, 197, 0.16);
+  color: #72DCD2;
+  border: 1px solid rgba(79, 209, 197, 0.3);
+}
+
+.tour-section .section-head h2 {
+  color: #FFFFFF;
+}
+
+.tour-section .section-head p {
+  color: rgba(211, 231, 247, 0.85);
+}
+
+.tour-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 28px;
+  align-items: center;
+}
+
+.tour-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* Phone Mockup Frame */
+.phone-frame {
+  position: relative;
+  width: min(326px, 100%);
+  aspect-ratio: 9 / 17.5;
+  border-radius: 38px;
+  padding: 11px;
+  background: linear-gradient(155deg, #273B4E 0%, #0D1B27 50%, #1F3244 100%);
+  box-shadow:
+    0 30px 70px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(255, 255, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.phone-notch {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 82px;
+  height: 18px;
+  border-radius: 999px;
+  background: #060D14;
+  z-index: 12;
+  pointer-events: none;
+}
+
+.phone-screen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 28px;
+  overflow: hidden;
+  background: #06131E;
+}
+
+/* Scene Container */
+.tour-scene {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transform: scale(0.97) translateY(10px);
+  pointer-events: none;
+  transition: opacity 0.45s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  padding: 40px 16px 68px;
+  display: flex;
+  flex-direction: column;
+}
+
+.tour-scene.is-active {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  pointer-events: auto;
+  z-index: 2;
+}
+
+/* Play Overlay Button */
+.tour-play-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: none;
+  background: rgba(5, 16, 26, 0.48);
+  backdrop-filter: blur(4px);
+  color: #FFFFFF;
+  cursor: pointer;
+  transition: opacity 0.28s ease, background 0.2s ease;
+  font-family: inherit;
+}
+
+.tour-play-overlay:hover {
+  background: rgba(5, 16, 26, 0.36);
+}
+
+.tour-play-overlay.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tour-play-circle {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--coral), #FF7547);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 12px 30px rgba(224, 83, 36, 0.52);
+  animation: tourPulse 1.8s ease-in-out infinite;
+}
+
+.tour-play-label-big {
+  font-family: 'Outfit', sans-serif;
+  font-size: 0.98rem;
+  font-weight: 700;
+  background: rgba(7, 25, 40, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  padding: 6px 14px;
+  border-radius: 999px;
+}
+
+/* In-screen Subtitles */
+.tour-subtitle-bar {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 12px;
+  z-index: 11;
+  background: rgba(5, 16, 26, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  border-radius: 14px;
+  padding: 8px 11px;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: #F4F9FC;
+  text-align: center;
+  font-weight: 600;
+}
+
+/* Scene 1: Welcome Splash */
+.scene-splash {
+  background: radial-gradient(circle at 50% 40%, #103A58 0%, #071928 58%, #040C14 100%);
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.splash-halo-wrap {
+  position: relative;
+  width: 128px;
+  height: 128px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 18px;
+}
+
+.splash-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3.5px solid transparent;
+  border-top-color: #4FD1C5;
+  border-right-color: rgba(79, 209, 197, 0.3);
+  border-bottom-color: var(--coral);
+  animation: tourSpin 3s linear infinite;
+}
+
+.splash-ring-outer {
+  position: absolute;
+  inset: -12px;
+  border-radius: 50%;
+  border: 2px solid rgba(79, 209, 197, 0.25);
+  animation: tourPulse 1.8s ease-in-out infinite;
+}
+
+.splash-logo-img {
+  width: 98px;
+  height: 98px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #000;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+
+.scene-splash.anim-run .splash-logo-img {
+  animation: tourBounceIn 0.85s cubic-bezier(0.22, 1.3, 0.36, 1) both;
+}
+
+.splash-kicker {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #4FD1C5;
+  margin-bottom: 4px;
+}
+
+.splash-title {
+  font-family: 'Outfit', sans-serif;
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: #FFFFFF;
+  line-height: 1.15;
+}
+
+.splash-pill {
+  margin-top: 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #FFD6C8;
+  background: rgba(224, 83, 36, 0.24);
+  border: 1px solid rgba(224, 83, 36, 0.45);
+}
+
+.splash-bar {
+  margin-top: 22px;
+  width: 120px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.splash-bar-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4FD1C5, var(--coral));
+}
+
+.scene-splash.anim-run .splash-bar-fill {
+  animation: tourFillBar 2.8s ease-out forwards;
+}
+
+/* Scene 2: Shop Drops */
+.scene-app-bg {
+  background: #0B1926;
+  color: #EEF4F8;
+  gap: 10px;
+}
+
+.mock-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mock-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mock-brand-row img {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+.mock-brand-name {
+  font-family: 'Outfit', sans-serif;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.mock-badge-teal {
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: #082F2C;
+  background: #72DCD2;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.mock-hero-banner {
+  position: relative;
+  height: 100px;
+  border-radius: 16px;
+  overflow: hidden;
+  background: url('assets/hero-fishing.jpg') center/cover no-repeat;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 10px;
+}
+
+.mock-hero-banner::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(6, 20, 32, 0.92), rgba(6, 20, 32, 0.35));
+}
+
+.mock-hero-banner > * {
+  position: relative;
+  z-index: 1;
+}
+
+.mock-hero-banner span {
+  font-size: 0.56rem;
+  font-weight: 800;
+  background: var(--coral);
+  color: #FFF;
+  padding: 2px 7px;
+  border-radius: 999px;
+  align-self: flex-start;
+  margin-bottom: 4px;
+}
+
+.mock-hero-banner strong {
+  font-size: 0.82rem;
+  line-height: 1.15;
+}
+
+.mock-chips {
+  display: flex;
+  gap: 6px;
+}
+
+.mock-chip {
+  font-size: 0.62rem;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #162B3D;
+  color: #B7CCE0;
+}
+
+.mock-chip.active {
+  background: #7CC7F8;
+  color: #072033;
+}
+
+.mock-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mock-product-card {
+  background: #112435;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 13px;
+  overflow: hidden;
+}
+
+.scene-shop.anim-run .mock-product-card:nth-child(1) {
+  animation: tourSlideUp 0.55s ease 0.2s both;
+}
+
+.scene-shop.anim-run .mock-product-card:nth-child(2) {
+  animation: tourSlideUp 0.55s ease 0.4s both;
+}
+
+.scene-shop.anim-run .mock-product-card:nth-child(3) {
+  animation: tourSlideUp 0.55s ease 0.6s both;
+}
+
+.scene-shop.anim-run .mock-product-card:nth-child(4) {
+  animation: tourSlideUp 0.55s ease 0.8s both;
+}
+
+.mock-product-card img {
+  width: 100%;
+  height: 68px;
+  object-fit: cover;
+}
+
+.mock-product-body {
+  padding: 6px 8px;
+}
+
+.mock-product-body div {
+  font-size: 0.64rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mock-product-body strong {
+  font-size: 0.72rem;
+  color: #FF8D66;
+}
+
+/* Scene 3: Obito AI Chat */
+.ai-header-mock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(90deg, #0D2D46, #114366);
+  padding: 9px 11px;
+  border-radius: 14px;
+}
+
+.ai-header-mock img {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid var(--coral);
+}
+
+.ai-header-mock strong {
+  display: block;
+  font-size: 0.78rem;
+}
+
+.ai-header-mock span {
+  display: block;
+  font-size: 0.6rem;
+  color: #9DDCD6;
+}
+
+.ai-chat-area {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 6px;
+}
+
+.ai-bubble {
+  max-width: 88%;
+  padding: 9px 11px;
+  border-radius: 14px;
+  font-size: 0.7rem;
+  line-height: 1.4;
+}
+
+.ai-bubble.user {
+  align-self: flex-end;
+  background: #1B5E8B;
+  color: #FFFFFF;
+  border-bottom-right-radius: 4px;
+}
+
+.ai-bubble.bot {
+  align-self: flex-start;
+  background: #13283A;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #EBF2F7;
+  border-bottom-left-radius: 4px;
+}
+
+.ai-rec-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #163046;
+  border: 1px solid rgba(79, 209, 197, 0.4);
+  border-radius: 13px;
+  padding: 8px;
+}
+
+.ai-rec-card img {
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.ai-rec-card strong {
+  display: block;
+  font-size: 0.68rem;
+}
+
+.ai-rec-card span {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #FF8D66;
+}
+
+.scene-ai.anim-run .ai-bubble.user {
+  animation: tourSlideUp 0.5s ease 0.25s both;
+}
+
+.scene-ai.anim-run .ai-bubble.bot {
+  animation: tourSlideUp 0.55s ease 0.9s both;
+}
+
+.scene-ai.anim-run .ai-rec-card {
+  animation: tourBounceIn 0.6s ease 1.55s both;
+}
+
+.ai-spark-tag {
+  align-self: flex-start;
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: #72DCD2;
+  background: rgba(79, 209, 197, 0.14);
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+/* Scene 4: GCash QR Checkout */
+.mock-panel {
+  background: #112435;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 15px;
+  padding: 12px;
+}
+
+.gcash-qr-mock {
+  width: 112px;
+  height: 112px;
+  margin: 8px auto;
+  border-radius: 14px;
+  padding: 8px;
+  background: #FFFFFF;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  grid-template-rows: repeat(5, 1fr);
+  gap: 3px;
+}
+
+.gcash-qr-mock i {
+  background: #0B253A;
+  border-radius: 2px;
+}
+
+.gcash-qr-mock i.off {
+  background: transparent;
+}
+
+.gcash-qr-mock i.blue {
+  background: #007DFE;
+}
+
+.mock-pay-pill {
+  display: inline-block;
+  font-size: 0.64rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #007DFE;
+  color: #FFFFFF;
+}
+
+.mock-approved {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(13, 122, 114, 0.35);
+  border: 1px solid #4FD1C5;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #B4F5EE;
+}
+
+.scene-checkout.anim-run .mock-approved {
+  animation: tourBounceIn 0.6s ease 1.15s both;
+}
+
+.mock-row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.7rem;
+  margin: 4px 0;
+}
+
+/* Scene 5: Live Carts & Orders */
+.live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #4FD1C5;
+  margin-right: 5px;
+  animation: tourPulse 1.2s ease-in-out infinite;
+}
+
+.order-step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 6px;
+}
+
+.order-step-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.69rem;
+  font-weight: 600;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.order-step-row .dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #334C61;
+  flex-shrink: 0;
+}
+
+.order-step-row.done .dot {
+  background: #4FD1C5;
+}
+
+.order-step-row.active {
+  background: rgba(224, 83, 36, 0.22);
+  border: 1px solid rgba(224, 83, 36, 0.45);
+}
+
+.order-step-row.active .dot {
+  background: var(--coral);
+}
+
+.scene-orders.anim-run .mock-live-alert {
+  animation: tourBounceIn 0.65s ease 0.35s both;
+}
+
+.scene-orders.anim-run .order-step-row {
+  animation: tourSlideUp 0.45s ease both;
+}
+
+.scene-orders.anim-run .order-step-row:nth-child(1) { animation-delay: 0.7s; }
+.scene-orders.anim-run .order-step-row:nth-child(2) { animation-delay: 0.95s; }
+.scene-orders.anim-run .order-step-row:nth-child(3) { animation-delay: 1.2s; }
+.scene-orders.anim-run .order-step-row:nth-child(4) { animation-delay: 1.45s; }
+
+/* Scene 6: Finale */
+.scene-finale {
+  background: linear-gradient(155deg, #061826 0%, #0D3550 55%, #0D7A72 100%);
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.finale-logo {
+  width: 82px;
+  height: 82px;
+  border-radius: 22px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4);
+}
+
+.scene-finale.anim-run .finale-logo {
+  animation: tourBounceIn 0.75s cubic-bezier(0.22, 1.3, 0.36, 1) both;
+}
+
+.finale-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 4px;
+  background: var(--coral);
+  color: #FFFFFF;
+  font-size: 0.76rem;
+  font-weight: 800;
+  padding: 10px 16px;
+  border-radius: 999px;
+  box-shadow: 0 8px 20px rgba(224, 83, 36, 0.45);
+}
+
+/* Right Side Controls & Details */
+.tour-panel {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  backdrop-filter: blur(12px);
+}
+
+.tour-panel-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.tour-counter {
+  font-family: 'Outfit', sans-serif;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #72DCD2;
+  background: rgba(79, 209, 197, 0.14);
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+
+.tour-voice-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: rgba(235, 242, 247, 0.85);
+}
+
+.voice-wave {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2.5px;
+  height: 16px;
+}
+
+.voice-wave i {
+  display: block;
+  width: 3px;
+  height: 5px;
+  border-radius: 999px;
+  background: #4FD1C5;
+  transition: height 0.15s ease;
+}
+
+.voice-wave.speaking i:nth-child(1) { animation: tourWave 0.65s ease-in-out infinite; }
+.voice-wave.speaking i:nth-child(2) { animation: tourWave 0.65s ease-in-out 0.15s infinite; }
+.voice-wave.speaking i:nth-child(3) { animation: tourWave 0.65s ease-in-out 0.3s infinite; }
+.voice-wave.speaking i:nth-child(4) { animation: tourWave 0.65s ease-in-out 0.45s infinite; }
+
+.tour-panel h3 {
+  font-size: clamp(1.35rem, 3vw, 1.85rem);
+  font-weight: 800;
+  color: #FFFFFF;
+  margin-bottom: 8px;
+}
+
+.tour-panel p {
+  margin: 0 0 20px;
+  color: rgba(226, 238, 247, 0.88);
+  font-size: 0.98rem;
+}
+
+/* Segmented Video Timeline */
+.tour-segments {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+  margin-bottom: 18px;
+}
+
+.tour-seg-btn {
+  border: none;
+  background: transparent;
+  padding: 6px 0;
+  cursor: pointer;
+  text-align: left;
+  color: rgba(211, 231, 247, 0.65);
+  font-family: inherit;
+}
+
+.tour-seg-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+
+.tour-seg-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4FD1C5, var(--coral));
+}
+
+.tour-seg-btn span {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tour-seg-btn.is-active {
+  color: #FFFFFF;
+}
+
+/* Action Controls */
+.tour-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.tour-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 46px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.tour-ctrl-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  transform: translateY(-1px);
+}
+
+.tour-ctrl-btn.primary {
+  background: var(--coral);
+  border-color: var(--coral);
+  padding: 0 22px;
+}
+
+.tour-ctrl-btn.primary:hover {
+  background: var(--coral-hover);
+}
+
+.tour-lang-group {
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(6, 20, 32, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  margin-left: auto;
+}
+
+.tour-lang-btn {
+  border: none;
+  background: transparent;
+  color: rgba(211, 231, 247, 0.78);
+  font-size: 0.8rem;
+  font-weight: 700;
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.tour-lang-btn.is-active {
+  background: #4FD1C5;
+  color: #062127;
+}
+
+.tour-hint-note {
+  font-size: 0.82rem;
+  color: rgba(211, 231, 247, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Scroll Reveal Animations */
+.reveal-ready {
+  opacity: 0;
+  transform: translateY(22px);
+  transition: opacity 0.6s ease, transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reveal-ready.is-revealed {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (min-width: 860px) {
+  .tour-layout {
+    grid-template-columns: 360px 1fr;
+    gap: 44px;
+  }
+}
+
+@media (max-width: 560px) {
+  .tour-segments {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+
+  .tour-lang-group {
+    margin-left: 0;
+  }
+}
+
+@keyframes tourSpin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes tourPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+
+@keyframes tourBounceIn {
+  0% { opacity: 0; transform: scale(0.65); }
+  65% { opacity: 1; transform: scale(1.06); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes tourSlideUp {
+  0% { opacity: 0; transform: translateY(16px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes tourFillBar {
+  0% { width: 0%; }
+  100% { width: 100%; }
+}
+
+@keyframes tourWave {
+  0%, 100% { height: 5px; }
+  50% { height: 15px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal-ready { opacity: 1; transform: none; transition: none; }
+  .tour-play-circle, .splash-ring, .splash-ring-outer, .live-dot { animation: none; }
+}
+
