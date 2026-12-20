@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Obito Marketplace</string>
+    <string name="brand_tagline">Fishing Gear &amp; Tackle Hub</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign Out</string>
+    <string name="nav_shop">Shop</string>
+    <string name="nav_cart">Cart</string>
+    <string name="nav_sell">Sell</string>
+    <string name="nav_orders">Orders</string>
+    <string name="nav_profile">Account</string>
+    <string name="search_hint">Search rods, reels, lures, lines...</string>
+    <string name="hero_badge">NEW DROP • SALTWATER &amp; FRESHWATER</string>
+    <string name="hero_title">Gear up for your next big catch</string>
+    <string name="hero_subtitle">Verified fishing rods, reels, lures, and tackle shipped nationwide.</string>
+    <string name="empty_cart_title">Your tackle cart is empty</string>
+    <string name="empty_cart_subtitle">Explore rods, reels, lures, and lines from Obito Marketplace to add gear here.</string>
+    <string name="empty_orders_title">No orders yet</string>
+    <string name="empty_orders_subtitle">Once you checkout, you can track packing, shipping, and delivery right here.</string>
+    <string name="empty_listings_title">No gear listed yet</string>
+    <string name="empty_listings_subtitle">Tap Sell Gear to list rods, reels, or lures and start selling on Obito Marketplace.</string>
+</resources>

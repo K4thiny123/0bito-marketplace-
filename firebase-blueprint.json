@@ -1,0 +1,120 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Account and shop profile for an Obito Marketplace buyer or seller.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "displayName": { "type": "string", "description": "Display name shown on orders and profile." },
+        "shopName": { "type": "string", "description": "Optional seller storefront name." },
+        "phone": { "type": "string", "description": "Contact mobile number for order delivery." },
+        "address": { "type": "string", "description": "Default delivery address." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "shopName", "phone", "address", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Fishing gear listing published on Obito Marketplace.",
+      "type": "object",
+      "properties": {
+        "sellerId": { "type": "string", "description": "Seller Firebase Auth UID." },
+        "sellerName": { "type": "string", "description": "Seller or shop display name." },
+        "title": { "type": "string", "description": "Product name." },
+        "description": { "type": "string", "description": "Detailed gear description." },
+        "category": { "type": "string", "enum": ["Rods", "Reels", "Lures", "Lines", "Tackle", "Combos"] },
+        "condition": { "type": "string", "enum": ["Brand New", "Like New", "Used"] },
+        "pricePhp": { "type": "integer", "description": "Whole Philippine Peso price." },
+        "stock": { "type": "integer", "description": "Available quantity in stock." },
+        "specs": { "type": "string", "description": "Key fishing specifications such as length, ratio, or test rating." },
+        "imageKey": { "type": "string", "enum": ["hero_fishing", "gear_rod_reel", "gear_lures", "gear_tackle_line"] },
+        "status": { "type": "string", "enum": ["active", "paused", "sold_out"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["sellerId", "sellerName", "title", "description", "category", "condition", "pricePhp", "stock", "specs", "imageKey", "status", "createdAt", "updatedAt"]
+    },
+    "CartItem": {
+      "title": "CartItem",
+      "description": "Item currently in a user's shopping cart.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "productId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "pricePhp": { "type": "integer" },
+        "imageKey": { "type": "string" },
+        "sellerId": { "type": "string" },
+        "sellerName": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "productId", "title", "category", "pricePhp", "imageKey", "sellerId", "sellerName", "quantity", "createdAt", "updatedAt"]
+    },
+    "FavoriteItem": {
+      "title": "FavoriteItem",
+      "description": "Saved wishlist gear item for a signed-in angler.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "productId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "pricePhp": { "type": "integer" },
+        "imageKey": { "type": "string" },
+        "sellerName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "productId", "title", "category", "pricePhp", "imageKey", "sellerName", "createdAt"]
+    },
+    "OrderRecord": {
+      "title": "OrderRecord",
+      "description": "Completed checkout order stored under the buyer's account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "buyerName": { "type": "string" },
+        "contactNumber": { "type": "string" },
+        "shippingAddress": { "type": "string" },
+        "paymentMethod": { "type": "string", "enum": ["COD", "GCash", "Bank Transfer"] },
+        "itemsSummary": { "type": "string" },
+        "itemLines": { "type": "array" },
+        "itemCount": { "type": "integer" },
+        "subtotalPhp": { "type": "integer" },
+        "shippingPhp": { "type": "integer" },
+        "totalPhp": { "type": "integer" },
+        "status": { "type": "string", "enum": ["pending", "packed", "shipped", "delivered", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "orderNumber", "buyerName", "contactNumber", "shippingAddress", "paymentMethod", "itemsSummary", "itemLines", "itemCount", "subtotalPhp", "shippingPhp", "totalPhp", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only buyer and seller account profile."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Marketplace fishing gear listings readable when active or owned by seller."
+    },
+    "/users/{userId}/cartItems/{productId}": {
+      "schema": { "$ref": "#/entities/CartItem" },
+      "description": "Owner-only shopping cart items."
+    },
+    "/users/{userId}/favorites/{productId}": {
+      "schema": { "$ref": "#/entities/FavoriteItem" },
+      "description": "Owner-only saved fishing gear wishlist items."
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderRecord" },
+      "description": "Owner-only order history and status tracking."
+    }
+  }
+}
