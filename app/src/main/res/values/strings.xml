@@ -18,4 +18,10 @@
     <string name="empty_orders_subtitle">Once you checkout, you can track packing, shipping, and delivery right here.</string>
     <string name="empty_listings_title">No gear listed yet</string>
     <string name="empty_listings_subtitle">Tap Sell Gear to list rods, reels, or lures and start selling on Obito Marketplace.</string>
+    <string name="welcome_headline">Welcome, Angler</string>
+    <string name="welcome_subtitle">Official Fishing Gear Store</string>
+    <string name="welcome_tap_hint">Tap anywhere to continue</string>
+    <string name="ai_assistant_title">Obito AI</string>
+    <string name="ai_assistant_subtitle">Fishing Gear &amp; Store Assistant</string>
+    <string name="ai_input_hint">Ask about rods, reels, lures, or orders...</string>
 </resources>

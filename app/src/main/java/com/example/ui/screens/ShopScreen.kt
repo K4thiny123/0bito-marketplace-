@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddShoppingCart
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
@@ -43,8 +50,10 @@ import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -101,17 +111,30 @@ fun ShopScreen(
     onDismissProduct: () -> Unit,
     onToggleFavorite: (Product) -> Unit,
     onAddToCart: (Product, Long) -> Unit,
-    onNavigateToSell: () -> Unit
+    onNavigateToSell: () -> Unit,
+    onOpenAi: () -> Unit
 ) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 166.dp),
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    val aiPulse = rememberInfiniteTransition(label = "ai_fab_pulse")
+    val aiScale by aiPulse.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.045f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ai_fab_scale"
+    )
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 166.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
         // Brand Header Row
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(
@@ -413,15 +436,44 @@ fun ShopScreen(
             }
         } else {
             items(products, key = { it.id }) { product ->
-                ProductCard(
-                    product = product,
-                    isFavorite = product.id in favoriteIds,
-                    onClick = { onProductClick(product) },
-                    onToggleFavorite = { onToggleFavorite(product) },
-                    onAddToCart = { onAddToCart(product, 1L) }
-                )
+                Box(modifier = Modifier.animateItem()) {
+                    ProductCard(
+                        product = product,
+                        isFavorite = product.id in favoriteIds,
+                        onClick = { onProductClick(product) },
+                        onToggleFavorite = { onToggleFavorite(product) },
+                        onAddToCart = { onAddToCart(product, 1L) }
+                    )
+                }
             }
         }
+    }
+
+        ExtendedFloatingActionButton(
+            onClick = onOpenAi,
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null
+                )
+            },
+            text = {
+                Text(
+                    text = "Ask AI",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            containerColor = FlareCoral,
+            contentColor = Color.White,
+            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(16.dp)
+                .scale(aiScale)
+                .testTag("shop_ask_ai_fab")
+        )
     }
 
     if (selectedProduct != null) {

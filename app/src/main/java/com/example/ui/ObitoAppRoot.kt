@@ -4,6 +4,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -66,7 +73,9 @@ import com.example.auth.signOutUser
 import com.example.data.GearConstants
 import com.example.data.MarketplaceRepository
 import com.example.data.UiState
+import com.example.ui.AiAssistantViewModel
 import com.example.ui.MarketplaceViewModel
+import com.example.ui.components.WelcomeSplashOverlay
 import com.example.ui.theme.ObitoMarketplaceTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -96,6 +105,7 @@ private val APP_TABS = listOf(
 @Composable
 fun ObitoAppRoot() {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var showWelcomeSplash by remember { mutableStateOf(true) }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -106,40 +116,50 @@ fun ObitoAppRoot() {
     }
 
     ObitoMarketplaceTheme {
-        val user = currentUser
-        if (user == null) {
-            AuthScreen(
-                onAuthSuccess = { currentUser = Firebase.auth.currentUser }
-            )
-        } else {
-            val uid = user.uid
-            key(uid) {
-                val context = LocalContext.current.applicationContext
-                val displayName = user.displayName.orEmpty().ifBlank {
-                    user.email?.substringBefore("@").orEmpty().ifBlank { "Angler" }
-                }
-                val isSellerAdmin = GearConstants.isOwnerEmail(user.email)
-                val viewModel: MarketplaceViewModel = viewModel(
-                    key = uid,
-                    factory = viewModelFactory {
-                        initializer {
-                            MarketplaceViewModel(
-                                repository = MarketplaceRepository(context),
-                                currentUserId = uid,
-                                initialDisplayName = displayName,
-                                isSellerAdmin = isSellerAdmin
-                            )
-                        }
+        Box(modifier = Modifier.fillMaxSize()) {
+            val user = currentUser
+            if (user == null) {
+                AuthScreen(
+                    onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+                )
+            } else {
+                val uid = user.uid
+                key(uid) {
+                    val context = LocalContext.current.applicationContext
+                    val displayName = user.displayName.orEmpty().ifBlank {
+                        user.email?.substringBefore("@").orEmpty().ifBlank { "Angler" }
                     }
-                )
-                ObitoMainScaffold(
-                    viewModel = viewModel,
-                    userEmail = user.email.orEmpty(),
-                    initialDisplayName = displayName,
-                    isSellerAdmin = isSellerAdmin,
-                    onSignedOut = { currentUser = null }
-                )
+                    val isSellerAdmin = GearConstants.isOwnerEmail(user.email)
+                    val viewModel: MarketplaceViewModel = viewModel(
+                        key = uid,
+                        factory = viewModelFactory {
+                            initializer {
+                                MarketplaceViewModel(
+                                    repository = MarketplaceRepository(context),
+                                    currentUserId = uid,
+                                    initialDisplayName = displayName,
+                                    isSellerAdmin = isSellerAdmin
+                                )
+                            }
+                        }
+                    )
+                    val aiViewModel: AiAssistantViewModel = viewModel(key = "ai_$uid")
+                    ObitoMainScaffold(
+                        viewModel = viewModel,
+                        aiViewModel = aiViewModel,
+                        userEmail = user.email.orEmpty(),
+                        initialDisplayName = displayName,
+                        isSellerAdmin = isSellerAdmin,
+                        onSignedOut = { currentUser = null }
+                    )
+                }
             }
+
+            WelcomeSplashOverlay(
+                visible = showWelcomeSplash,
+                storeName = stringResource(R.string.app_name),
+                onFinish = { showWelcomeSplash = false }
+            )
         }
     }
 }
@@ -147,6 +167,7 @@ fun ObitoAppRoot() {
 @Composable
 private fun ObitoMainScaffold(
     viewModel: MarketplaceViewModel,
+    aiViewModel: AiAssistantViewModel,
     userEmail: String,
     initialDisplayName: String,
     isSellerAdmin: Boolean,
@@ -192,6 +213,11 @@ private fun ObitoMainScaffold(
     val profile = (profileState as? UiState.Success)?.data
     val storeConfig = (storeConfigState as? UiState.Success)?.data
     val myPaymentProfile = (myPaymentProfileState as? UiState.Success)?.data
+    val activeStoreName = storeConfig?.shopName?.ifBlank { null } ?: stringResource(R.string.app_name)
+
+    val aiMessages by aiViewModel.messages.collectAsStateWithLifecycle()
+    val aiInputState by aiViewModel.inputState.collectAsStateWithLifecycle()
+    var showAiAssistant by remember { mutableStateOf(false) }
 
     LaunchedEffect(snackbarMessage) {
         val msg = snackbarMessage ?: return@LaunchedEffect
@@ -209,10 +235,11 @@ private fun ObitoMainScaffold(
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useRail = maxWidth >= 600.dp
+    Box(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useRail = maxWidth >= 600.dp
 
-        Scaffold(
+            Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
@@ -285,6 +312,30 @@ private fun ObitoMainScaffold(
                 NavHost(
                     navController = navController,
                     startDestination = ROUTE_SHOP,
+                    enterTransition = {
+                        fadeIn(tween(220)) + slideInHorizontally(
+                            animationSpec = tween(260, easing = FastOutSlowInEasing),
+                            initialOffsetX = { it / 18 }
+                        )
+                    },
+                    exitTransition = {
+                        fadeOut(tween(180)) + slideOutHorizontally(
+                            animationSpec = tween(220, easing = FastOutSlowInEasing),
+                            targetOffsetX = { -it / 24 }
+                        )
+                    },
+                    popEnterTransition = {
+                        fadeIn(tween(220)) + slideInHorizontally(
+                            animationSpec = tween(260, easing = FastOutSlowInEasing),
+                            initialOffsetX = { -it / 18 }
+                        )
+                    },
+                    popExitTransition = {
+                        fadeOut(tween(180)) + slideOutHorizontally(
+                            animationSpec = tween(220, easing = FastOutSlowInEasing),
+                            targetOffsetX = { it / 24 }
+                        )
+                    },
                     modifier = Modifier.weight(1f)
                 ) {
                     composable(ROUTE_SHOP) {
@@ -297,7 +348,7 @@ private fun ObitoMainScaffold(
                             selectedProduct = selectedProduct,
                             isSellerAdmin = isSellerAdmin,
                             storeAnnouncement = storeConfig?.announcement.orEmpty(),
-                            storeName = storeConfig?.shopName?.ifBlank { null } ?: stringResource(R.string.app_name),
+                            storeName = activeStoreName,
                             onCategorySelected = viewModel::setCategory,
                             onSortSelected = viewModel::setSort,
                             onSearchChanged = viewModel::setSearchQuery,
@@ -305,7 +356,8 @@ private fun ObitoMainScaffold(
                             onDismissProduct = viewModel::closeProduct,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToCart = viewModel::addToCart,
-                            onNavigateToSell = { if (isSellerAdmin) navigateToTab(ROUTE_SELL) }
+                            onNavigateToSell = { if (isSellerAdmin) navigateToTab(ROUTE_SELL) },
+                            onOpenAi = { showAiAssistant = true }
                         )
                     }
                     composable(ROUTE_CART) {
@@ -397,6 +449,27 @@ private fun ObitoMainScaffold(
                 }
             }
         }
+        }
+
+        AiAssistantOverlay(
+            visible = showAiAssistant,
+            storeName = activeStoreName,
+            catalogProducts = catalogProducts,
+            messages = aiMessages,
+            inputState = aiInputState,
+            onSendMessage = { question ->
+                aiViewModel.sendMessage(question, catalogProducts, activeStoreName)
+            },
+            onRetry = {
+                aiViewModel.retryLastMessage(catalogProducts, activeStoreName)
+            },
+            onClearChat = aiViewModel::clearChat,
+            onOpenProduct = { product ->
+                navigateToTab(ROUTE_SHOP)
+                viewModel.openProduct(product)
+            },
+            onDismiss = { showAiAssistant = false }
+        )
     }
 }
 
