@@ -30,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddShoppingCart
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -74,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.GearConstants
 import com.example.data.Product
+import com.example.data.ProductSort
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.ProductCard
 import com.example.ui.components.SectionHeader
@@ -85,10 +87,15 @@ import com.example.ui.theme.FlareCoral
 fun ShopScreen(
     products: List<Product>,
     selectedCategory: String,
+    selectedSort: ProductSort,
     searchQuery: String,
     favoriteIds: Set<String>,
     selectedProduct: Product?,
+    isSellerAdmin: Boolean,
+    storeAnnouncement: String,
+    storeName: String,
     onCategorySelected: (String) -> Unit,
+    onSortSelected: (ProductSort) -> Unit,
     onSearchChanged: (String) -> Unit,
     onProductClick: (Product) -> Unit,
     onDismissProduct: () -> Unit,
@@ -112,10 +119,13 @@ fun ShopScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_obito_icon),
-                        contentDescription = stringResource(R.string.app_name),
+                        contentDescription = storeName,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(40.dp)
@@ -124,9 +134,10 @@ fun ShopScreen(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = stringResource(R.string.app_name),
+                            text = storeName,
                             style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onBackground
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1
                         )
                         Text(
                             text = stringResource(R.string.brand_tagline),
@@ -135,30 +146,56 @@ fun ShopScreen(
                         )
                     }
                 }
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(50.dp),
-                    modifier = Modifier
-                        .clickable(onClick = onNavigateToSell)
-                        .testTag("header_sell_pill")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                if (isSellerAdmin) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(50.dp),
+                        modifier = Modifier
+                            .clickable(onClick = onNavigateToSell)
+                            .testTag("header_sell_pill")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Sell Gear",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Post Gear",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = RoundedCornerShape(50.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Verified,
+                                contentDescription = "Official Store",
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Official",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -204,6 +241,36 @@ fun ShopScreen(
                     .fillMaxWidth()
                     .testTag("shop_search_input")
             )
+        }
+
+        // Live Store Announcement Banner (set by owner)
+        if (storeAnnouncement.isNotBlank()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Campaign,
+                            contentDescription = "Store announcement",
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = storeAnnouncement,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
         }
 
         // Hero Banner (hidden while actively searching so results stay front and center)
@@ -300,12 +367,35 @@ fun ShopScreen(
             }
         }
 
-        // Section Heading
+        // Section Heading + Sort Chips
         item(span = { GridItemSpan(maxLineSpan) }) {
-            SectionHeader(
-                title = if (selectedCategory == "All") "Fishing Gear" else selectedCategory,
-                trailing = "${products.size} ${if (products.size == 1) "item" else "items"}"
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(
+                    title = if (selectedCategory == "All") "Fishing Gear" else selectedCategory,
+                    trailing = "${products.size} ${if (products.size == 1) "item" else "items"}"
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(ProductSort.entries) { sort ->
+                        val active = sort == selectedSort
+                        FilterChip(
+                            selected = active,
+                            onClick = { onSortSelected(sort) },
+                            label = {
+                                Text(
+                                    text = sort.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            shape = RoundedCornerShape(50.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        )
+                    }
+                }
+            }
         }
 
         if (products.isEmpty()) {

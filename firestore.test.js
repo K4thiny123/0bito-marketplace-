@@ -8,8 +8,10 @@ const fs = require("node:fs");
 
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
-const ALICE_UID = "alice_angler_1";
-const BOB_UID = "bob_angler_2";
+const ALICE_UID = "owner_admin_1";
+const ALICE_CLAIMS = { email: "koujizendertakahashi@gmail.com", email_verified: true };
+const BOB_UID = "bob_buyer_2";
+const BOB_CLAIMS = { email: "buyer@example.com", email_verified: true };
 
 const [emulatorHost, emulatorPortStr] = (
   process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
@@ -69,11 +71,16 @@ test("Unauthenticated users cannot read or write marketplace collections", async
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("orders").get());
 });
 
-test("Products: seller CRUD, active query alignment, and cross-user protection", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+test("Products: owner-only writes, buyer read-only active catalog, and cross-user protection", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, ALICE_CLAIMS).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, BOB_CLAIMS).firestore();
 
-  // Create valid active product (no @DocumentId id field)
+  // Regular buyer CANNOT create products
+  await assertFails(
+    bobDb.collection("products").doc("prod_bob_blocked").set(validProductPayload(BOB_UID))
+  );
+
+  // Create valid active product as owner
   await assertSucceeds(
     aliceDb.collection("products").doc("prod_alice_1").set(validProductPayload(ALICE_UID))
   );
@@ -99,12 +106,12 @@ test("Products: seller CRUD, active query alignment, and cross-user protection",
     )
   );
 
-  // Active catalog query succeeds for another signed-in user
+  // Active catalog query succeeds for buyers
   await assertSucceeds(
     bobDb.collection("products").where("status", "==", "active").get()
   );
 
-  // Unfiltered product list fails
+  // Unfiltered product list fails for buyers
   await assertFails(bobDb.collection("products").get());
 
   // Seller query succeeds for owner
@@ -112,7 +119,7 @@ test("Products: seller CRUD, active query alignment, and cross-user protection",
     aliceDb.collection("products").where("sellerId", "==", ALICE_UID).get()
   );
 
-  // Bob cannot update or delete Alice's product
+  // Buyer cannot update or delete owner's product
   await assertFails(
     bobDb.collection("products").doc("prod_alice_1").update({
       pricePhp: 1,
@@ -121,7 +128,7 @@ test("Products: seller CRUD, active query alignment, and cross-user protection",
   );
   await assertFails(bobDb.collection("products").doc("prod_alice_1").delete());
 
-  // Alice can pause her own product (partial update preserving createdAt)
+  // Owner can pause her own product (partial update preserving createdAt)
   await assertSucceeds(
     aliceDb.collection("products").doc("prod_alice_1").update({
       status: "paused",
@@ -130,7 +137,7 @@ test("Products: seller CRUD, active query alignment, and cross-user protection",
     })
   );
 
-  // Once paused, Bob cannot read Alice's product directly
+  // Once paused, buyer cannot read product directly
   await assertFails(bobDb.collection("products").doc("prod_alice_1").get());
 
   // Immutable createdAt mutation fails
@@ -293,9 +300,9 @@ test("Orders enforce valid total math and terminal state lock", async () => {
   );
 });
 
-test("GCash orders auto-approve with reference number and sellerPayment enforces owner-write", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+test("GCash orders auto-approve and storeConfig/sellerPayment enforce owner-only write", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, ALICE_CLAIMS).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, BOB_CLAIMS).firestore();
   const now = new Date(Date.now() - 2000);
 
   const gcashBase = {
@@ -331,24 +338,65 @@ test("GCash orders auto-approve with reference number and sellerPayment enforces
     aliceDb.collection("users").doc(ALICE_UID).collection("orders").doc("gcash_ok").set(gcashBase)
   );
 
-  // Seller publishes GCash QR profile
+  // Owner publishes GCash QR profile
   await assertSucceeds(
     aliceDb.collection("sellerPayment").doc(ALICE_UID).set({
       sellerId: ALICE_UID,
-      gcashName: "Alice Tackle",
+      gcashName: "Obito Official",
       gcashNumber: "09171234567",
       gcashQrBase64: "",
       updatedAt: now,
     })
   );
 
-  // Signed-in buyer can read seller's payment QR by ID, but cannot list or modify
-  await assertSucceeds(bobDb.collection("sellerPayment").doc(ALICE_UID).get());
-  await assertFails(bobDb.collection("sellerPayment").get());
+  // Buyer cannot create their own sellerPayment or edit owner's
   await assertFails(
-    bobDb.collection("sellerPayment").doc(ALICE_UID).update({
+    bobDb.collection("sellerPayment").doc(BOB_UID).set({
+      sellerId: BOB_UID,
+      gcashName: "Fake",
       gcashNumber: "09999999999",
-      updatedAt: new Date(Date.now() - 1000),
+      gcashQrBase64: "",
+      updatedAt: now,
     })
   );
+  await assertSucceeds(bobDb.collection("sellerPayment").doc(ALICE_UID).get());
+  await assertFails(bobDb.collection("sellerPayment").get());
+
+  // Owner publishes official storeConfig/main
+  await assertSucceeds(
+    aliceDb.collection("storeConfig").doc("main").set({
+      ownerId: ALICE_UID,
+      shopName: "Obito Official Store",
+      announcement: "New saltwater reels in stock!",
+      gcashName: "Obito Official",
+      gcashNumber: "09171234567",
+      gcashQrBase64: "",
+      contactPhone: "09171234567",
+      socialLink: "https://facebook.com/obito",
+      updatedAt: now,
+    })
+  );
+
+  // Reject unsafe non-https socialLink
+  await assertFails(
+    aliceDb.collection("storeConfig").doc("main").set({
+      ownerId: ALICE_UID,
+      shopName: "Obito Official Store",
+      announcement: "",
+      gcashName: "",
+      gcashNumber: "",
+      gcashQrBase64: "",
+      contactPhone: "",
+      socialLink: "javascript:alert(1)",
+      updatedAt: now,
+    })
+  );
+
+  // Buyer can read storeConfig/main but cannot modify or delete it
+  await assertSucceeds(bobDb.collection("storeConfig").doc("main").get());
+  await assertFails(bobDb.collection("storeConfig").doc("main").update({
+    announcement: "Hacked",
+    updatedAt: new Date(Date.now() - 500),
+  }));
+  await assertFails(bobDb.collection("storeConfig").doc("main").delete());
 });

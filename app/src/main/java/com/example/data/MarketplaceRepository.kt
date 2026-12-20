@@ -607,6 +607,72 @@ class MarketplaceRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    // --- OFFICIAL STORE CONFIG (SINGLE-SELLER STOREFRONT) ---
+    fun observeStoreConfig(): Flow<StoreConfig?> = flow {
+        val uid = requireUserId()
+        val path = "storeConfig/main"
+        emitAll(
+            db.collection("storeConfig").document("main")
+                .snapshots()
+                .map { snapshot ->
+                    if (snapshot.exists()) {
+                        snapshot.toObject(StoreConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    } else null
+                }
+                .logAndRethrow(OperationType.GET, path, uid)
+        )
+    }
+
+    suspend fun saveStoreConfig(
+        shopName: String,
+        announcement: String,
+        gcashName: String,
+        gcashNumber: String,
+        gcashQrBase64: String,
+        contactPhone: String,
+        socialLink: String
+    ): Result<Unit> {
+        val docPath = "storeConfig/main"
+        return try {
+            val uid = requireUserId()
+            val cleanShop = shopName.trim().ifBlank { GearConstants.OFFICIAL_SELLER_NAME }.take(80)
+            val cleanAnnouncement = announcement.trim().take(160)
+            val cleanGcashName = gcashName.trim().take(80)
+            val cleanGcashNumber = gcashNumber.trim().take(30)
+            val cleanQr = gcashQrBase64.trim()
+            val cleanContact = contactPhone.trim().take(30)
+            val rawLink = socialLink.trim()
+            val cleanLink = when {
+                rawLink.isBlank() -> ""
+                rawLink.startsWith("https://", ignoreCase = true) -> rawLink.take(200)
+                rawLink.startsWith("http://", ignoreCase = true) -> "https://" + rawLink.removePrefix("http://").take(192)
+                else -> "https://$rawLink".take(200)
+            }
+            require(cleanQr.length <= 150_000) { "QR image is too large. Please pick a smaller screenshot." }
+
+            db.collection("storeConfig").document("main")
+                .set(
+                    mapOf(
+                        "ownerId" to uid,
+                        "shopName" to cleanShop,
+                        "announcement" to cleanAnnouncement,
+                        "gcashName" to cleanGcashName,
+                        "gcashNumber" to cleanGcashNumber,
+                        "gcashQrBase64" to cleanQr,
+                        "contactPhone" to cleanContact,
+                        "socialLink" to cleanLink,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
     private fun sanitizeId(raw: String): String {
         val cleaned = raw.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
         return cleaned.take(120).ifBlank { "item_default" }

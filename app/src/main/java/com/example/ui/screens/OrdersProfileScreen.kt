@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,12 +35,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Save
@@ -50,6 +60,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -83,6 +94,7 @@ import com.example.data.OrderRecord
 import com.example.data.OrderStatus
 import com.example.data.PaymentStatus
 import com.example.data.SellerPaymentProfile
+import com.example.data.StoreConfig
 import com.example.data.UserProfile
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.OrderStatusChip
@@ -336,14 +348,24 @@ fun OrdersScreen(
 fun ProfileScreen(
     email: String,
     initialDisplayName: String,
+    isSellerAdmin: Boolean,
     profile: UserProfile?,
+    storeConfig: StoreConfig?,
     paymentProfile: SellerPaymentProfile?,
     favorites: List<FavoriteItem>,
     listingCount: Int,
     orderCount: Int,
     isBusy: Boolean,
     onSaveProfile: (displayName: String, shopName: String, phone: String, address: String) -> Unit,
-    onSavePaymentProfile: (gcashName: String, gcashNumber: String, gcashQrBase64: String) -> Unit,
+    onSaveStoreConfig: (
+        shopName: String,
+        announcement: String,
+        gcashName: String,
+        gcashNumber: String,
+        gcashQrBase64: String,
+        contactPhone: String,
+        socialLink: String
+    ) -> Unit,
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
@@ -353,9 +375,13 @@ fun ProfileScreen(
     var phone by remember { mutableStateOf(profile?.phone.orEmpty()) }
     var address by remember { mutableStateOf(profile?.address.orEmpty()) }
 
-    var gcashName by remember { mutableStateOf(paymentProfile?.gcashName.orEmpty()) }
-    var gcashNumber by remember { mutableStateOf(paymentProfile?.gcashNumber.orEmpty()) }
-    var gcashQrBase64 by remember { mutableStateOf(paymentProfile?.gcashQrBase64.orEmpty()) }
+    var officialShopName by remember { mutableStateOf(storeConfig?.shopName?.ifBlank { GearConstants.OFFICIAL_SELLER_NAME } ?: GearConstants.OFFICIAL_SELLER_NAME) }
+    var announcement by remember { mutableStateOf(storeConfig?.announcement.orEmpty()) }
+    var gcashName by remember { mutableStateOf(storeConfig?.gcashName?.ifBlank { paymentProfile?.gcashName.orEmpty() } ?: paymentProfile?.gcashName.orEmpty()) }
+    var gcashNumber by remember { mutableStateOf(storeConfig?.gcashNumber?.ifBlank { paymentProfile?.gcashNumber.orEmpty() } ?: paymentProfile?.gcashNumber.orEmpty()) }
+    var gcashQrBase64 by remember { mutableStateOf(storeConfig?.gcashQrBase64?.ifBlank { paymentProfile?.gcashQrBase64.orEmpty() } ?: paymentProfile?.gcashQrBase64.orEmpty()) }
+    var contactPhone by remember { mutableStateOf(storeConfig?.contactPhone.orEmpty()) }
+    var socialLink by remember { mutableStateOf(storeConfig?.socialLink.orEmpty()) }
     var qrEncoding by remember { mutableStateOf(false) }
     var qrError by remember { mutableStateOf<String?>(null) }
     var showQrZoom by remember { mutableStateOf(false) }
@@ -387,8 +413,16 @@ fun ProfileScreen(
         }
     }
 
-    LaunchedEffect(paymentProfile) {
-        if (paymentProfile != null) {
+    LaunchedEffect(storeConfig, paymentProfile) {
+        if (storeConfig != null) {
+            if (storeConfig.shopName.isNotBlank()) officialShopName = storeConfig.shopName
+            announcement = storeConfig.announcement
+            gcashName = storeConfig.gcashName
+            gcashNumber = storeConfig.gcashNumber
+            gcashQrBase64 = storeConfig.gcashQrBase64
+            contactPhone = storeConfig.contactPhone
+            socialLink = storeConfig.socialLink
+        } else if (paymentProfile != null) {
             gcashName = paymentProfile.gcashName
             gcashNumber = paymentProfile.gcashNumber
             gcashQrBase64 = paymentProfile.gcashQrBase64
@@ -448,7 +482,9 @@ fun ProfileScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    ProfileStatPill(Icons.Rounded.Storefront, "$listingCount Listings", Modifier.weight(1f))
+                    if (isSellerAdmin) {
+                        ProfileStatPill(Icons.Rounded.Storefront, "$listingCount Listings", Modifier.weight(1f))
+                    }
                     ProfileStatPill(Icons.Rounded.ReceiptLong, "$orderCount Orders", Modifier.weight(1f))
                     ProfileStatPill(Icons.Rounded.Favorite, "${favorites.size} Saved", Modifier.weight(1f))
                 }
@@ -512,7 +548,7 @@ fun ProfileScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Shop & Delivery Details",
+                    text = if (isSellerAdmin) "Shop & Delivery Details" else "Delivery Details",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -524,15 +560,17 @@ fun ProfileScreen(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = shopName,
-                    onValueChange = { shopName = it },
-                    label = { Text("Seller Shop Name") },
-                    placeholder = { Text("e.g., Obito Tackle PH") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (isSellerAdmin) {
+                    OutlinedTextField(
+                        value = shopName,
+                        onValueChange = { shopName = it },
+                        label = { Text("Seller Shop Name") },
+                        placeholder = { Text("e.g., Obito Tackle PH") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 OutlinedTextField(
                     value = phone,
                     onValueChange = { phone = it },
@@ -575,168 +613,313 @@ fun ProfileScreen(
             }
         }
 
-        // Seller GCash QR Setup Card
-        val previewQrBitmap = remember(gcashQrBase64) {
-            gcashQrBase64.takeIf { it.isNotBlank() }?.let { decodeBase64ToImageBitmap(it) }
-        }
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+        // Official Store Support Card (shown to buyers when owner adds phone or social link)
+        if (!isSellerAdmin && (storeConfig?.contactPhone.orEmpty().isNotBlank() || storeConfig?.socialLink.orEmpty().isNotBlank())) {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.QrCode2,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Column {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Verified,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary
+                        )
                         Text(
-                            text = "GCash QR Setup (Seller)",
+                            text = "Contact ${storeConfig?.shopName?.ifBlank { GearConstants.OFFICIAL_SELLER_NAME } ?: GearConstants.OFFICIAL_SELLER_NAME}",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        Text(
-                            text = "Shown to buyers when they select GCash at checkout",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
-                }
-                OutlinedTextField(
-                    value = gcashName,
-                    onValueChange = { gcashName = it },
-                    label = { Text("GCash Account Name") },
-                    placeholder = { Text("e.g., Juan Dela Cruz") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = gcashNumber,
-                    onValueChange = { gcashNumber = it },
-                    label = { Text("GCash Mobile Number") },
-                    placeholder = { Text("09XX XXX XXXX") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (previewQrBitmap != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Image(
-                            bitmap = previewQrBitmap,
-                            contentDescription = "Your uploaded GCash QR code",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .size(92.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White)
-                                .clickable { showQrZoom = true }
-                                .padding(6.dp)
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                    val supportPhone = storeConfig?.contactPhone.orEmpty()
+                    if (supportPhone.isNotBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = "GCash QR Ready",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = SuccessGreen,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Tap image to preview full size",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            TextButton(
-                                onClick = { gcashQrBase64 = "" },
-                                contentPadding = PaddingValues(0.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Remove QR", color = MaterialTheme.colorScheme.error)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Phone,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(text = supportPhone, style = MaterialTheme.typography.bodyMedium)
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("Store Phone", supportPhone))
+                                        Toast.makeText(context, "Copied $supportPhone", Toast.LENGTH_SHORT).show()
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentCopy,
+                                        contentDescription = "Copy store contact number",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        qrPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    enabled = !qrEncoding && !isBusy,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("upload_gcash_qr_button")
-                ) {
-                    if (qrEncoding) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Processing QR...")
-                    } else {
-                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (previewQrBitmap != null) "Replace GCash QR Photo" else "Upload GCash QR Photo")
+                    val supportLink = storeConfig?.socialLink.orEmpty()
+                    if (supportLink.startsWith("https://")) {
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(supportLink)))
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, "Could not open link", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Message Store / Visit Page")
+                        }
                     }
-                }
-
-                if (qrError != null) {
-                    Text(
-                        text = qrError.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-
-                Button(
-                    onClick = { onSavePaymentProfile(gcashName, gcashNumber, gcashQrBase64) },
-                    enabled = !isBusy && !qrEncoding,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("save_gcash_button")
-                ) {
-                    Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Save GCash Setup", style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
 
-        if (showQrZoom && previewQrBitmap != null) {
-            QrCodeZoomDialog(
-                title = "My GCash QR",
-                subtitle = listOf(gcashName, gcashNumber).filter { it.isNotBlank() }.joinToString(" • "),
-                bitmap = previewQrBitmap,
-                onDismiss = { showQrZoom = false }
-            )
+        // Owner-Only Official Store & GCash QR Setup Card
+        if (isSellerAdmin) {
+            val previewQrBitmap = remember(gcashQrBase64) {
+                gcashQrBase64.takeIf { it.isNotBlank() }?.let { decodeBase64ToImageBitmap(it) }
+            }
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.QrCode2,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column {
+                            Text(
+                                text = "Store & GCash Setup (Owner Only)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Synced live to all buyers — announcement, support link & GCash QR",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = officialShopName,
+                        onValueChange = { officialShopName = it },
+                        label = { Text("Official Store Name") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = announcement,
+                        onValueChange = { announcement = it.take(160) },
+                        label = { Text("Live Announcement Banner") },
+                        placeholder = { Text("e.g., New Shimano reels dropped! Free shipping ₱2,500+") },
+                        leadingIcon = { Icon(Icons.Rounded.Campaign, contentDescription = null) },
+                        minLines = 1,
+                        maxLines = 2,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = gcashName,
+                        onValueChange = { gcashName = it },
+                        label = { Text("GCash Account Name") },
+                        placeholder = { Text("e.g., Juan Dela Cruz") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = gcashNumber,
+                        onValueChange = { gcashNumber = it },
+                        label = { Text("GCash Mobile Number") },
+                        placeholder = { Text("09XX XXX XXXX") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = contactPhone,
+                        onValueChange = { contactPhone = it },
+                        label = { Text("Store Contact Number (Optional)") },
+                        placeholder = { Text("Shown in buyer Account tab") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = socialLink,
+                        onValueChange = { socialLink = it },
+                        label = { Text("Facebook / Messenger Link (Optional)") },
+                        placeholder = { Text("https://m.me/yourpage") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (previewQrBitmap != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Image(
+                                bitmap = previewQrBitmap,
+                                contentDescription = "Your uploaded GCash QR code",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .size(92.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White)
+                                    .clickable { showQrZoom = true }
+                                    .padding(6.dp)
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "GCash QR Ready",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = SuccessGreen,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Tap image to preview full size",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                TextButton(
+                                    onClick = { gcashQrBase64 = "" },
+                                    contentPadding = PaddingValues(0.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Remove QR", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            qrPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        enabled = !qrEncoding && !isBusy,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("upload_gcash_qr_button")
+                    ) {
+                        if (qrEncoding) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Processing QR...")
+                        } else {
+                            Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(if (previewQrBitmap != null) "Replace GCash QR Photo" else "Upload GCash QR Photo")
+                        }
+                    }
+
+                    if (qrError != null) {
+                        Text(
+                            text = qrError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            onSaveStoreConfig(
+                                officialShopName,
+                                announcement,
+                                gcashName,
+                                gcashNumber,
+                                gcashQrBase64,
+                                contactPhone,
+                                socialLink
+                            )
+                        },
+                        enabled = !isBusy && !qrEncoding,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("save_gcash_button")
+                    ) {
+                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Publish Store & GCash Setup", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+
+            if (showQrZoom && previewQrBitmap != null) {
+                QrCodeZoomDialog(
+                    title = "My GCash QR",
+                    subtitle = listOf(gcashName, gcashNumber).filter { it.isNotBlank() }.joinToString(" • "),
+                    bitmap = previewQrBitmap,
+                    onDismiss = { showQrZoom = false }
+                )
+            }
         }
 
         OutlinedButton(

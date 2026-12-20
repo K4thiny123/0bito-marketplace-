@@ -23,6 +23,12 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email == 'koujizendertakahashi@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -108,6 +114,19 @@ service cloud.firestore {
              data.gcashName is string && data.gcashName.size() <= 80 &&
              data.gcashNumber is string && data.gcashNumber.size() <= 30 &&
              data.gcashQrBase64 is string && data.gcashQrBase64.size() <= 150000 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStoreConfig(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.shopName is string && data.shopName.size() <= 80 &&
+             data.announcement is string && data.announcement.size() <= 160 &&
+             data.gcashName is string && data.gcashName.size() <= 80 &&
+             data.gcashNumber is string && data.gcashNumber.size() <= 30 &&
+             data.gcashQrBase64 is string && data.gcashQrBase64.size() <= 150000 &&
+             data.contactPhone is string && data.contactPhone.size() <= 30 &&
+             data.socialLink is string && data.socialLink.size() <= 200 &&
+             (data.socialLink == '' || data.socialLink.matches('^https://.*')) &&
              isValidTimestamp(data.updatedAt);
     }
 
@@ -210,51 +229,67 @@ service cloud.firestore {
       }
     }
 
-    // --- MARKETPLACE PRODUCTS ---
+    // --- MARKETPLACE PRODUCTS (PUBLIC CATALOG TO SIGNED-IN BUYERS, OWNER-ONLY WRITES) ---
     match /products/{productId} {
       allow get: if isSignedIn() && isValidId(productId) &&
-                    (existing().status == 'active' || existing().sellerId == request.auth.uid);
+                    (existing().status == 'active' || isAdmin());
 
       allow list: if isSignedIn() &&
-                     (resource.data.status == 'active' || resource.data.sellerId == request.auth.uid);
+                     (resource.data.status == 'active' || isAdmin());
 
-      allow create: if isSignedIn() &&
+      allow create: if isAdmin() &&
                        isValidId(productId) &&
                        incoming().sellerId == request.auth.uid &&
                        incoming().keys().hasAll(['sellerId', 'sellerName', 'title', 'description', 'category', 'condition', 'pricePhp', 'stock', 'specs', 'imageKey', 'status', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['sellerId', 'sellerName', 'title', 'description', 'category', 'condition', 'pricePhp', 'stock', 'specs', 'imageKey', 'status', 'createdAt', 'updatedAt']) &&
                        isValidProduct(incoming());
 
-      allow update: if isSignedIn() &&
+      allow update: if isAdmin() &&
                        isValidId(productId) &&
                        isValidProduct(incoming()) &&
-                       existing().sellerId == request.auth.uid &&
                        incoming().sellerId == existing().sellerId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['sellerName', 'title', 'description', 'category', 'condition', 'pricePhp', 'stock', 'specs', 'imageKey', 'status', 'updatedAt']);
 
-      allow delete: if isSignedIn() && isValidId(productId) && existing().sellerId == request.auth.uid;
+      allow delete: if isAdmin() && isValidId(productId);
     }
 
-    // --- SELLER PAYMENT QR PROFILES (OWNER-WRITE, SIGNED-IN READ BY ID) ---
+    // --- SELLER PAYMENT QR PROFILES (OWNER/ADMIN-WRITE, SIGNED-IN READ BY ID) ---
     match /sellerPayment/{sellerId} {
       allow get: if isSignedIn() && isValidId(sellerId);
       allow list: if false;
 
-      allow create: if isOwner(sellerId) &&
+      allow create: if isAdmin() &&
+                       isOwner(sellerId) &&
                        isValidId(sellerId) &&
                        incoming().sellerId == request.auth.uid &&
                        incoming().keys().hasAll(['sellerId', 'gcashName', 'gcashNumber', 'gcashQrBase64', 'updatedAt']) &&
                        incoming().keys().hasOnly(['sellerId', 'gcashName', 'gcashNumber', 'gcashQrBase64', 'updatedAt']) &&
                        isValidSellerPayment(incoming());
 
-      allow update: if isOwner(sellerId) &&
+      allow update: if isAdmin() &&
+                       isOwner(sellerId) &&
                        isValidId(sellerId) &&
                        incoming().sellerId == existing().sellerId &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['gcashName', 'gcashNumber', 'gcashQrBase64', 'updatedAt']) &&
                        isValidSellerPayment(incoming());
 
-      allow delete: if isOwner(sellerId) && isValidId(sellerId);
+      allow delete: if isAdmin() && isOwner(sellerId) && isValidId(sellerId);
+    }
+
+    // --- OFFICIAL STORE CONFIG (ANNOUNCEMENT, GCASH QR, CONTACT/SOCIAL) ---
+    match /storeConfig/{configId} {
+      allow get: if isSignedIn() && configId == 'main';
+      allow list: if false;
+
+      allow create, update: if isAdmin() &&
+                               configId == 'main' &&
+                               incoming().ownerId == request.auth.uid &&
+                               incoming().keys().hasAll(['ownerId', 'shopName', 'announcement', 'gcashName', 'gcashNumber', 'gcashQrBase64', 'contactPhone', 'socialLink', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['ownerId', 'shopName', 'announcement', 'gcashName', 'gcashNumber', 'gcashQrBase64', 'contactPhone', 'socialLink', 'updatedAt']) &&
+                               isValidStoreConfig(incoming());
+
+      allow delete: if false;
     }
   }
 }

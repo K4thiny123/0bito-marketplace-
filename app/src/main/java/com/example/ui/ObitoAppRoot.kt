@@ -63,6 +63,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
 import com.example.auth.signOutUser
+import com.example.data.GearConstants
 import com.example.data.MarketplaceRepository
 import com.example.data.UiState
 import com.example.ui.MarketplaceViewModel
@@ -117,6 +118,7 @@ fun ObitoAppRoot() {
                 val displayName = user.displayName.orEmpty().ifBlank {
                     user.email?.substringBefore("@").orEmpty().ifBlank { "Angler" }
                 }
+                val isSellerAdmin = GearConstants.isOwnerEmail(user.email)
                 val viewModel: MarketplaceViewModel = viewModel(
                     key = uid,
                     factory = viewModelFactory {
@@ -124,7 +126,8 @@ fun ObitoAppRoot() {
                             MarketplaceViewModel(
                                 repository = MarketplaceRepository(context),
                                 currentUserId = uid,
-                                initialDisplayName = displayName
+                                initialDisplayName = displayName,
+                                isSellerAdmin = isSellerAdmin
                             )
                         }
                     }
@@ -133,6 +136,7 @@ fun ObitoAppRoot() {
                     viewModel = viewModel,
                     userEmail = user.email.orEmpty(),
                     initialDisplayName = displayName,
+                    isSellerAdmin = isSellerAdmin,
                     onSignedOut = { currentUser = null }
                 )
             }
@@ -145,6 +149,7 @@ private fun ObitoMainScaffold(
     viewModel: MarketplaceViewModel,
     userEmail: String,
     initialDisplayName: String,
+    isSellerAdmin: Boolean,
     onSignedOut: () -> Unit
 ) {
     val navController = rememberNavController()
@@ -155,8 +160,13 @@ private fun ObitoMainScaffold(
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
 
+    val visibleTabs = remember(isSellerAdmin) {
+        if (isSellerAdmin) APP_TABS else APP_TABS.filter { it.route != ROUTE_SELL }
+    }
+
     val catalogProducts by viewModel.catalogProducts.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
+    val selectedSort by viewModel.selectedSort.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
     val selectedProduct by viewModel.selectedProduct.collectAsStateWithLifecycle()
@@ -169,6 +179,7 @@ private fun ObitoMainScaffold(
     val ordersState by viewModel.ordersState.collectAsStateWithLifecycle()
     val favoritesState by viewModel.favoritesState.collectAsStateWithLifecycle()
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
+    val storeConfigState by viewModel.storeConfigState.collectAsStateWithLifecycle()
     val myPaymentProfileState by viewModel.myPaymentProfileState.collectAsStateWithLifecycle()
     val checkoutSellerPayment by viewModel.checkoutSellerPayment.collectAsStateWithLifecycle()
 
@@ -177,6 +188,7 @@ private fun ObitoMainScaffold(
     val orders = (ordersState as? UiState.Success)?.data.orEmpty()
     val favorites = (favoritesState as? UiState.Success)?.data.orEmpty()
     val profile = (profileState as? UiState.Success)?.data
+    val storeConfig = (storeConfigState as? UiState.Success)?.data
     val myPaymentProfile = (myPaymentProfileState as? UiState.Success)?.data
 
     LaunchedEffect(snackbarMessage) {
@@ -207,7 +219,7 @@ private fun ObitoMainScaffold(
                         windowInsets = WindowInsets.navigationBars,
                         containerColor = MaterialTheme.colorScheme.surface
                     ) {
-                        APP_TABS.forEach { tab ->
+                        visibleTabs.forEach { tab ->
                             val selected = currentRoute == tab.route
                             NavigationBarItem(
                                 selected = selected,
@@ -248,7 +260,7 @@ private fun ObitoMainScaffold(
                         containerColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
                     ) {
-                        APP_TABS.forEach { tab ->
+                        visibleTabs.forEach { tab ->
                             val selected = currentRoute == tab.route
                             NavigationRailItem(
                                 selected = selected,
@@ -275,16 +287,21 @@ private fun ObitoMainScaffold(
                         ShopScreen(
                             products = catalogProducts,
                             selectedCategory = selectedCategory,
+                            selectedSort = selectedSort,
                             searchQuery = searchQuery,
                             favoriteIds = favoriteIds,
                             selectedProduct = selectedProduct,
+                            isSellerAdmin = isSellerAdmin,
+                            storeAnnouncement = storeConfig?.announcement.orEmpty(),
+                            storeName = storeConfig?.shopName?.ifBlank { null } ?: stringResource(R.string.app_name),
                             onCategorySelected = viewModel::setCategory,
+                            onSortSelected = viewModel::setSort,
                             onSearchChanged = viewModel::setSearchQuery,
                             onProductClick = viewModel::openProduct,
                             onDismissProduct = viewModel::closeProduct,
                             onToggleFavorite = viewModel::toggleFavorite,
                             onAddToCart = viewModel::addToCart,
-                            onNavigateToSell = { navigateToTab(ROUTE_SELL) }
+                            onNavigateToSell = { if (isSellerAdmin) navigateToTab(ROUTE_SELL) }
                         )
                     }
                     composable(ROUTE_CART) {
@@ -313,17 +330,20 @@ private fun ObitoMainScaffold(
                             onExploreShop = { navigateToTab(ROUTE_SHOP) }
                         )
                     }
-                    composable(ROUTE_SELL) {
-                        val sellerName = profile?.shopName?.ifBlank { null }
-                            ?: profile?.displayName?.ifBlank { null }
-                            ?: initialDisplayName
-                        SellScreen(
-                            sellerProducts = sellerProducts,
-                            defaultSellerName = sellerName,
-                            isBusy = isBusy,
-                            onSaveListing = viewModel::publishListing,
-                            onDeleteListing = viewModel::deleteListing
-                        )
+                    if (isSellerAdmin) {
+                        composable(ROUTE_SELL) {
+                            val sellerName = storeConfig?.shopName?.ifBlank { null }
+                                ?: profile?.shopName?.ifBlank { null }
+                                ?: profile?.displayName?.ifBlank { null }
+                                ?: initialDisplayName
+                            SellScreen(
+                                sellerProducts = sellerProducts,
+                                defaultSellerName = sellerName,
+                                isBusy = isBusy,
+                                onSaveListing = viewModel::publishListing,
+                                onDeleteListing = viewModel::deleteListing
+                            )
+                        }
                     }
                     composable(ROUTE_ORDERS) {
                         OrdersScreen(
@@ -336,7 +356,9 @@ private fun ObitoMainScaffold(
                         ProfileScreen(
                             email = userEmail,
                             initialDisplayName = initialDisplayName,
+                            isSellerAdmin = isSellerAdmin,
                             profile = profile,
+                            storeConfig = storeConfig,
                             paymentProfile = myPaymentProfile,
                             favorites = favorites,
                             listingCount = sellerProducts.size,
@@ -345,8 +367,16 @@ private fun ObitoMainScaffold(
                             onSaveProfile = { name, shop, phone, address ->
                                 viewModel.saveProfile(name, shop, phone, address)
                             },
-                            onSavePaymentProfile = { gcashName, gcashNumber, gcashQrBase64 ->
-                                viewModel.saveSellerPayment(gcashName, gcashNumber, gcashQrBase64)
+                            onSaveStoreConfig = { shopName, announcement, gcashName, gcashNumber, gcashQrBase64, contactPhone, socialLink ->
+                                viewModel.saveStoreConfig(
+                                    shopName = shopName,
+                                    announcement = announcement,
+                                    gcashName = gcashName,
+                                    gcashNumber = gcashNumber,
+                                    gcashQrBase64 = gcashQrBase64,
+                                    contactPhone = contactPhone,
+                                    socialLink = socialLink
+                                )
                             },
                             onSignOut = {
                                 signOutUser(

@@ -108,6 +108,23 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["sellerId", "gcashName", "gcashNumber", "gcashQrBase64", "updatedAt"]
+    },
+    "StoreConfig": {
+      "title": "StoreConfig",
+      "description": "Single-seller official store configuration managed only by the store owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "shopName": { "type": "string" },
+        "announcement": { "type": "string" },
+        "gcashName": { "type": "string" },
+        "gcashNumber": { "type": "string" },
+        "gcashQrBase64": { "type": "string" },
+        "contactPhone": { "type": "string" },
+        "socialLink": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "shopName", "announcement", "gcashName", "gcashNumber", "gcashQrBase64", "contactPhone", "socialLink", "updatedAt"]
     }
   },
   "firestore": {
@@ -134,6 +151,10 @@
     "/sellerPayment/{sellerId}": {
       "schema": { "$ref": "#/entities/SellerPaymentProfile" },
       "description": "Seller-published GCash QR and payment account details readable by signed-in buyers."
+    },
+    "/storeConfig/{configId}": {
+      "schema": { "$ref": "#/entities/StoreConfig" },
+      "description": "Official store announcement, GCash QR, and contact details (owner-only write, signed-in read)."
     }
   }
 }

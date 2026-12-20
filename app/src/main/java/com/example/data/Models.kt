@@ -19,8 +19,12 @@ sealed interface UiState<out T> {
 object GearConstants {
     const val OFFICIAL_SELLER_ID = "obito_official"
     const val OFFICIAL_SELLER_NAME = "Obito Official Store"
+    const val ADMIN_OWNER_EMAIL = "koujizendertakahashi@gmail.com"
     const val STANDARD_SHIPPING_PHP = 99L
     const val FREE_SHIPPING_THRESHOLD_PHP = 2500L
+
+    fun isOwnerEmail(email: String?): Boolean =
+        email?.trim()?.equals(ADMIN_OWNER_EMAIL, ignoreCase = true) == true
 
     val CATEGORIES = listOf("All", "Rods", "Reels", "Lures", "Lines", "Tackle", "Combos")
     val PRODUCT_CATEGORIES = listOf("Rods", "Reels", "Lures", "Lines", "Tackle", "Combos")
@@ -90,6 +94,12 @@ enum class PaymentStatus(val wireValue: String, val label: String) {
     }
 }
 
+enum class ProductSort(val label: String) {
+    NEWEST("Newest"),
+    PRICE_LOW("Price: Low"),
+    PRICE_HIGH("Price: High")
+}
+
 @Keep
 @IgnoreExtraProperties
 data class SellerPaymentProfile(
@@ -100,6 +110,30 @@ data class SellerPaymentProfile(
     val gcashQrBase64: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class StoreConfig(
+    @DocumentId val id: String = "",
+    val ownerId: String = "",
+    val shopName: String = GearConstants.OFFICIAL_SELLER_NAME,
+    val announcement: String = "",
+    val gcashName: String = "",
+    val gcashNumber: String = "",
+    val gcashQrBase64: String = "",
+    val contactPhone: String = "",
+    val socialLink: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toSellerPaymentProfile(): SellerPaymentProfile = SellerPaymentProfile(
+        id = id,
+        sellerId = ownerId,
+        gcashName = gcashName,
+        gcashNumber = gcashNumber,
+        gcashQrBase64 = gcashQrBase64,
+        updatedAt = updatedAt
+    )
+}
 
 @Keep
 @IgnoreExtraProperties

@@ -10,7 +10,9 @@ import com.example.data.ObitoOfficialCatalog
 import com.example.data.OrderRecord
 import com.example.data.OrderStatus
 import com.example.data.Product
+import com.example.data.ProductSort
 import com.example.data.SellerPaymentProfile
+import com.example.data.StoreConfig
 import com.example.data.UiState
 import com.example.data.UserProfile
 import com.example.data.friendlyFirestoreMessage
@@ -29,11 +31,15 @@ import kotlinx.coroutines.launch
 class MarketplaceViewModel(
     private val repository: MarketplaceRepository,
     val currentUserId: String,
-    val initialDisplayName: String
+    val initialDisplayName: String,
+    val isSellerAdmin: Boolean = false
 ) : ViewModel() {
 
     private val _selectedCategory = MutableStateFlow("All")
     val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
+
+    private val _selectedSort = MutableStateFlow(ProductSort.NEWEST)
+    val selectedSort: StateFlow<ProductSort> = _selectedSort.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -68,10 +74,14 @@ class MarketplaceViewModel(
         repository.observeActiveProducts()
     )
 
-    val sellerProductsState: StateFlow<UiState<List<Product>>> = unwrapAndCatch(
-        "Unable to load your seller listings.",
-        repository.observeSellerProducts()
-    )
+    val sellerProductsState: StateFlow<UiState<List<Product>>> = if (isSellerAdmin) {
+        unwrapAndCatch(
+            "Unable to load your seller listings.",
+            repository.observeSellerProducts()
+        )
+    } else {
+        MutableStateFlow(UiState.Success(emptyList()))
+    }
 
     val cartState: StateFlow<UiState<List<CartItem>>> = unwrapAndCatch(
         "Unable to load your cart.",
@@ -93,6 +103,11 @@ class MarketplaceViewModel(
         repository.observeUserProfile()
     )
 
+    val storeConfigState: StateFlow<UiState<StoreConfig?>> = unwrapAndCatch(
+        "Unable to load store details.",
+        repository.observeStoreConfig()
+    )
+
     val myPaymentProfileState: StateFlow<UiState<SellerPaymentProfile?>> = unwrapAndCatch(
         "Unable to load GCash payment setup.",
         repository.observeMySellerPaymentProfile()
@@ -103,12 +118,17 @@ class MarketplaceViewModel(
 
     fun loadSellerPaymentForCheckout(sellerId: String) {
         viewModelScope.launch {
-            val loaded = if (sellerId.isNotBlank() && sellerId != GearConstants.OFFICIAL_SELLER_ID) {
+            // Single-seller store: always prefer official storeConfig/main GCash QR first
+            val officialConfig = (storeConfigState.value as? UiState.Success)?.data
+            val fromOfficial = officialConfig?.takeIf {
+                it.gcashName.isNotBlank() || it.gcashNumber.isNotBlank() || it.gcashQrBase64.isNotBlank()
+            }?.toSellerPaymentProfile()
+
+            val loaded = fromOfficial ?: if (sellerId.isNotBlank() && sellerId != GearConstants.OFFICIAL_SELLER_ID) {
                 repository.getSellerPaymentProfile(sellerId)
             } else {
                 null
             }
-            // Fall back to the signed-in seller's own QR when buying official/self items
             _checkoutSellerPayment.value = loaded ?: (myPaymentProfileState.value as? UiState.Success)?.data
         }
     }
@@ -116,14 +136,15 @@ class MarketplaceViewModel(
     val catalogProducts: StateFlow<List<Product>> = combine(
         liveProductsState,
         _selectedCategory,
-        _searchQuery
-    ) { liveState, category, query ->
+        _searchQuery,
+        _selectedSort
+    ) { liveState, category, query, sort ->
         val remote = (liveState as? UiState.Success)?.data.orEmpty()
         val combined = remote + ObitoOfficialCatalog.items.filter { official ->
             remote.none { it.id == official.id }
         }
         val cleanQuery = query.trim().lowercase()
-        combined.filter { item ->
+        val filtered = combined.filter { item ->
             val categoryMatch = category == "All" || item.category.equals(category, ignoreCase = true)
             val queryMatch = cleanQuery.isEmpty() ||
                 item.title.lowercase().contains(cleanQuery) ||
@@ -132,6 +153,11 @@ class MarketplaceViewModel(
                 item.specs.lowercase().contains(cleanQuery) ||
                 item.sellerName.lowercase().contains(cleanQuery)
             categoryMatch && queryMatch
+        }
+        when (sort) {
+            ProductSort.NEWEST -> filtered.sortedByDescending { it.createdAt?.seconds ?: 0L }
+            ProductSort.PRICE_LOW -> filtered.sortedBy { it.pricePhp }
+            ProductSort.PRICE_HIGH -> filtered.sortedByDescending { it.pricePhp }
         }
     }.stateIn(
         scope = viewModelScope,
@@ -161,6 +187,10 @@ class MarketplaceViewModel(
 
     fun setCategory(category: String) {
         _selectedCategory.value = category
+    }
+
+    fun setSort(sort: ProductSort) {
+        _selectedSort.value = sort
     }
 
     fun setSearchQuery(query: String) {
@@ -386,6 +416,48 @@ class MarketplaceViewModel(
                 },
                 onFailure = { err ->
                     _snackbarMessage.value = friendlyFirestoreMessage(err, err.message ?: "Could not save GCash details.")
+                }
+            )
+        }
+    }
+
+    fun saveStoreConfig(
+        shopName: String,
+        announcement: String,
+        gcashName: String,
+        gcashNumber: String,
+        gcashQrBase64: String,
+        contactPhone: String,
+        socialLink: String,
+        onSaved: () -> Unit = {}
+    ) {
+        if (!isSellerAdmin) {
+            _snackbarMessage.value = "Only the store owner can update store settings."
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.saveStoreConfig(
+                shopName = shopName,
+                announcement = announcement,
+                gcashName = gcashName,
+                gcashNumber = gcashNumber,
+                gcashQrBase64 = gcashQrBase64,
+                contactPhone = contactPhone,
+                socialLink = socialLink
+            )
+            // Keep legacy sellerPayment doc synced too so older lookups stay consistent
+            if (result.isSuccess) {
+                repository.saveSellerPaymentProfile(gcashName, gcashNumber, gcashQrBase64)
+            }
+            _isBusy.value = false
+            result.fold(
+                onSuccess = {
+                    _snackbarMessage.value = "Official store settings & GCash QR published!"
+                    onSaved()
+                },
+                onFailure = { err ->
+                    _snackbarMessage.value = friendlyFirestoreMessage(err, err.message ?: "Could not save store settings.")
                 }
             )
         }
