@@ -80,6 +80,27 @@ enum class ListingStatus(val wireValue: String, val label: String) {
     }
 }
 
+enum class PaymentStatus(val wireValue: String, val label: String) {
+    UNPAID("unpaid", "Pay on Delivery / Pending"),
+    APPROVED("approved", "Paid • Auto-Approved");
+
+    companion object {
+        fun fromWire(raw: String): PaymentStatus =
+            entries.firstOrNull { it.wireValue == raw } ?: UNPAID
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class SellerPaymentProfile(
+    @DocumentId val id: String = "",
+    val sellerId: String = "",
+    val gcashName: String = "",
+    val gcashNumber: String = "",
+    val gcashQrBase64: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
 @Keep
 @IgnoreExtraProperties
 data class UserProfile(
@@ -153,6 +174,8 @@ data class OrderRecord(
     val contactNumber: String = "",
     val shippingAddress: String = "",
     val paymentMethod: String = "COD",
+    val paymentRef: String = "",
+    val paymentStatus: String = "unpaid",
     val itemsSummary: String = "",
     val itemLines: List<String> = emptyList(),
     val itemCount: Long = 0L,

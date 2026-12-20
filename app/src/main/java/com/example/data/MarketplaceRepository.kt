@@ -388,7 +388,8 @@ class MarketplaceRepository(private val db: FirebaseFirestore) {
         buyerName: String,
         contactNumber: String,
         shippingAddress: String,
-        paymentMethod: String
+        paymentMethod: String,
+        paymentRef: String = ""
     ): Result<String> {
         var docPath = "users/unknown/orders"
         return try {
@@ -397,10 +398,16 @@ class MarketplaceRepository(private val db: FirebaseFirestore) {
             val cleanName = buyerName.trim()
             val cleanPhone = contactNumber.trim()
             val cleanAddress = shippingAddress.trim()
+            val cleanPaymentRef = paymentRef.trim().take(40)
             require(cleanName.length in 1..80) { "Please enter your full name." }
             require(cleanPhone.length in 5..30) { "Please enter a valid contact number." }
             require(cleanAddress.length in 5..250) { "Please enter a complete delivery address." }
             require(paymentMethod in GearConstants.PAYMENT_METHODS) { "Select a valid payment method." }
+            val isGcash = paymentMethod == "GCash"
+            if (isGcash) {
+                require(cleanPaymentRef.length >= 6) { "Enter your GCash reference number (at least 6 characters)." }
+            }
+            val resolvedPaymentStatus = if (isGcash) PaymentStatus.APPROVED.wireValue else PaymentStatus.UNPAID.wireValue
 
             val itemCount = cartItems.sumOf { it.quantity }.coerceIn(1L, 200L)
             val subtotal = cartItems.sumOf { it.pricePhp * it.quantity }.coerceIn(1L, 5_000_000L)
@@ -425,6 +432,8 @@ class MarketplaceRepository(private val db: FirebaseFirestore) {
                     "contactNumber" to cleanPhone,
                     "shippingAddress" to cleanAddress,
                     "paymentMethod" to paymentMethod,
+                    "paymentRef" to cleanPaymentRef,
+                    "paymentStatus" to resolvedPaymentStatus,
                     "itemsSummary" to summary.ifBlank { "Fishing Gear Order" },
                     "itemLines" to lines,
                     "itemCount" to itemCount,
@@ -526,6 +535,69 @@ class MarketplaceRepository(private val db: FirebaseFirestore) {
                     )
                 ).await()
             }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- SELLER PAYMENT QR PROFILE ---
+    fun observeMySellerPaymentProfile(): Flow<SellerPaymentProfile?> = flow {
+        val uid = requireUserId()
+        val path = "sellerPayment/$uid"
+        emitAll(
+            db.collection("sellerPayment").document(uid)
+                .snapshots()
+                .map { snapshot ->
+                    if (snapshot.exists()) {
+                        snapshot.toObject(SellerPaymentProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    } else null
+                }
+                .logAndRethrow(OperationType.GET, path, uid)
+        )
+    }
+
+    suspend fun getSellerPaymentProfile(sellerId: String): SellerPaymentProfile? {
+        return try {
+            requireUserId()
+            val safeId = sanitizeId(sellerId)
+            val snap = db.collection("sellerPayment").document(safeId).get().await()
+            if (snap.exists()) {
+                snap.toObject(SellerPaymentProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            } else null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun saveSellerPaymentProfile(
+        gcashName: String,
+        gcashNumber: String,
+        gcashQrBase64: String
+    ): Result<Unit> {
+        var docPath = "sellerPayment/unknown"
+        return try {
+            val uid = requireUserId()
+            docPath = "sellerPayment/$uid"
+            val cleanName = gcashName.trim().take(80)
+            val cleanNumber = gcashNumber.trim().take(30)
+            val cleanQr = gcashQrBase64.trim()
+            require(cleanQr.length <= 150_000) { "QR image is too large. Please pick a smaller screenshot." }
+            val docRef = db.collection("sellerPayment").document(uid)
+            docRef.set(
+                mapOf(
+                    "sellerId" to uid,
+                    "gcashName" to cleanName,
+                    "gcashNumber" to cleanNumber,
+                    "gcashQrBase64" to cleanQr,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

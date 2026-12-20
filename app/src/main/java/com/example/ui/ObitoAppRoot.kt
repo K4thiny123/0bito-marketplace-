@@ -169,12 +169,15 @@ private fun ObitoMainScaffold(
     val ordersState by viewModel.ordersState.collectAsStateWithLifecycle()
     val favoritesState by viewModel.favoritesState.collectAsStateWithLifecycle()
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
+    val myPaymentProfileState by viewModel.myPaymentProfileState.collectAsStateWithLifecycle()
+    val checkoutSellerPayment by viewModel.checkoutSellerPayment.collectAsStateWithLifecycle()
 
     val cartItems = (cartState as? UiState.Success)?.data.orEmpty()
     val sellerProducts = (sellerState as? UiState.Success)?.data.orEmpty()
     val orders = (ordersState as? UiState.Success)?.data.orEmpty()
     val favorites = (favoritesState as? UiState.Success)?.data.orEmpty()
     val profile = (profileState as? UiState.Success)?.data
+    val myPaymentProfile = (myPaymentProfileState as? UiState.Success)?.data
 
     LaunchedEffect(snackbarMessage) {
         val msg = snackbarMessage ?: return@LaunchedEffect
@@ -288,17 +291,20 @@ private fun ObitoMainScaffold(
                         CartScreen(
                             cartItems = cartItems,
                             profile = profile,
+                            sellerPayment = checkoutSellerPayment,
                             initialName = initialDisplayName,
                             isBusy = isBusy,
+                            onLoadSellerPayment = viewModel::loadSellerPaymentForCheckout,
                             onUpdateQuantity = viewModel::updateCartQuantity,
                             onRemoveItem = viewModel::removeFromCart,
-                            onPlaceOrder = { name, phone, address, method, onSuccess ->
+                            onPlaceOrder = { name, phone, address, method, paymentRef, onSuccess ->
                                 viewModel.placeOrder(
                                     cartItems = cartItems,
                                     buyerName = name,
                                     contactNumber = phone,
                                     shippingAddress = address,
-                                    paymentMethod = method
+                                    paymentMethod = method,
+                                    paymentRef = paymentRef
                                 ) {
                                     onSuccess()
                                     navigateToTab(ROUTE_ORDERS)
@@ -331,12 +337,16 @@ private fun ObitoMainScaffold(
                             email = userEmail,
                             initialDisplayName = initialDisplayName,
                             profile = profile,
+                            paymentProfile = myPaymentProfile,
                             favorites = favorites,
                             listingCount = sellerProducts.size,
                             orderCount = orders.size,
                             isBusy = isBusy,
                             onSaveProfile = { name, shop, phone, address ->
                                 viewModel.saveProfile(name, shop, phone, address)
+                            },
+                            onSavePaymentProfile = { gcashName, gcashNumber, gcashQrBase64 ->
+                                viewModel.saveSellerPayment(gcashName, gcashNumber, gcashQrBase64)
                             },
                             onSignOut = {
                                 signOutUser(

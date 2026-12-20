@@ -90,6 +90,8 @@ service cloud.firestore {
              data.contactNumber is string && data.contactNumber.size() >= 5 && data.contactNumber.size() <= 30 &&
              data.shippingAddress is string && data.shippingAddress.size() >= 5 && data.shippingAddress.size() <= 250 &&
              data.paymentMethod in ['COD', 'GCash', 'Bank Transfer'] &&
+             data.get('paymentRef', '') is string && data.get('paymentRef', '').size() <= 40 &&
+             data.get('paymentStatus', 'unpaid') in ['unpaid', 'pending_review', 'approved'] &&
              data.itemsSummary is string && data.itemsSummary.size() >= 1 && data.itemsSummary.size() <= 400 &&
              data.itemLines is list && data.itemLines.size() >= 1 && data.itemLines.size() <= 20 && data.itemLines[0] is string &&
              data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 200 &&
@@ -98,6 +100,14 @@ service cloud.firestore {
              data.totalPhp is int && data.totalPhp >= 1 && data.totalPhp <= 5005000 &&
              data.status in ['pending', 'packed', 'shipped', 'delivered', 'cancelled'] &&
              isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSellerPayment(data) {
+      return data.sellerId is string && data.sellerId.size() >= 1 && data.sellerId.size() <= 128 &&
+             data.gcashName is string && data.gcashName.size() <= 80 &&
+             data.gcashNumber is string && data.gcashNumber.size() <= 30 &&
+             data.gcashQrBase64 is string && data.gcashQrBase64.size() <= 150000 &&
              isValidTimestamp(data.updatedAt);
     }
 
@@ -173,8 +183,12 @@ service cloud.firestore {
                          incoming().userId == request.auth.uid &&
                          incoming().status == 'pending' &&
                          incoming().totalPhp == incoming().subtotalPhp + incoming().shippingPhp &&
-                         incoming().keys().hasAll(['userId', 'orderNumber', 'buyerName', 'contactNumber', 'shippingAddress', 'paymentMethod', 'itemsSummary', 'itemLines', 'itemCount', 'subtotalPhp', 'shippingPhp', 'totalPhp', 'status', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'orderNumber', 'buyerName', 'contactNumber', 'shippingAddress', 'paymentMethod', 'itemsSummary', 'itemLines', 'itemCount', 'subtotalPhp', 'shippingPhp', 'totalPhp', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasAll(['userId', 'orderNumber', 'buyerName', 'contactNumber', 'shippingAddress', 'paymentMethod', 'paymentRef', 'paymentStatus', 'itemsSummary', 'itemLines', 'itemCount', 'subtotalPhp', 'shippingPhp', 'totalPhp', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'orderNumber', 'buyerName', 'contactNumber', 'shippingAddress', 'paymentMethod', 'paymentRef', 'paymentStatus', 'itemsSummary', 'itemLines', 'itemCount', 'subtotalPhp', 'shippingPhp', 'totalPhp', 'status', 'createdAt', 'updatedAt']) &&
+                         (
+                           (incoming().paymentMethod == 'GCash' && incoming().paymentRef.size() >= 6 && incoming().paymentStatus == 'approved') ||
+                           (incoming().paymentMethod != 'GCash' && incoming().paymentStatus == 'unpaid')
+                         ) &&
                          isValidOrderRecord(incoming());
 
         allow update: if isOwner(userId) &&
@@ -220,6 +234,27 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly(['sellerName', 'title', 'description', 'category', 'condition', 'pricePhp', 'stock', 'specs', 'imageKey', 'status', 'updatedAt']);
 
       allow delete: if isSignedIn() && isValidId(productId) && existing().sellerId == request.auth.uid;
+    }
+
+    // --- SELLER PAYMENT QR PROFILES (OWNER-WRITE, SIGNED-IN READ BY ID) ---
+    match /sellerPayment/{sellerId} {
+      allow get: if isSignedIn() && isValidId(sellerId);
+      allow list: if false;
+
+      allow create: if isOwner(sellerId) &&
+                       isValidId(sellerId) &&
+                       incoming().sellerId == request.auth.uid &&
+                       incoming().keys().hasAll(['sellerId', 'gcashName', 'gcashNumber', 'gcashQrBase64', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['sellerId', 'gcashName', 'gcashNumber', 'gcashQrBase64', 'updatedAt']) &&
+                       isValidSellerPayment(incoming());
+
+      allow update: if isOwner(sellerId) &&
+                       isValidId(sellerId) &&
+                       incoming().sellerId == existing().sellerId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['gcashName', 'gcashNumber', 'gcashQrBase64', 'updatedAt']) &&
+                       isValidSellerPayment(incoming());
+
+      allow delete: if isOwner(sellerId) && isValidId(sellerId);
     }
   }
 }

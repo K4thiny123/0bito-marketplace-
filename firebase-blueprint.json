@@ -82,6 +82,8 @@
         "contactNumber": { "type": "string" },
         "shippingAddress": { "type": "string" },
         "paymentMethod": { "type": "string", "enum": ["COD", "GCash", "Bank Transfer"] },
+        "paymentRef": { "type": "string", "description": "GCash or bank payment reference number." },
+        "paymentStatus": { "type": "string", "enum": ["unpaid", "pending_review", "approved"] },
         "itemsSummary": { "type": "string" },
         "itemLines": { "type": "array" },
         "itemCount": { "type": "integer" },
@@ -92,7 +94,20 @@
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
       },
-      "required": ["userId", "orderNumber", "buyerName", "contactNumber", "shippingAddress", "paymentMethod", "itemsSummary", "itemLines", "itemCount", "subtotalPhp", "shippingPhp", "totalPhp", "status", "createdAt", "updatedAt"]
+      "required": ["userId", "orderNumber", "buyerName", "contactNumber", "shippingAddress", "paymentMethod", "paymentRef", "paymentStatus", "itemsSummary", "itemLines", "itemCount", "subtotalPhp", "shippingPhp", "totalPhp", "status", "createdAt", "updatedAt"]
+    },
+    "SellerPaymentProfile": {
+      "title": "SellerPaymentProfile",
+      "description": "Public-facing GCash QR and account info published by a seller so buyers can pay directly.",
+      "type": "object",
+      "properties": {
+        "sellerId": { "type": "string" },
+        "gcashName": { "type": "string" },
+        "gcashNumber": { "type": "string" },
+        "gcashQrBase64": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sellerId", "gcashName", "gcashNumber", "gcashQrBase64", "updatedAt"]
     }
   },
   "firestore": {
@@ -115,6 +130,10 @@
     "/users/{userId}/orders/{orderId}": {
       "schema": { "$ref": "#/entities/OrderRecord" },
       "description": "Owner-only order history and status tracking."
+    },
+    "/sellerPayment/{sellerId}": {
+      "schema": { "$ref": "#/entities/SellerPaymentProfile" },
+      "description": "Seller-published GCash QR and payment account details readable by signed-in buyers."
     }
   }
 }

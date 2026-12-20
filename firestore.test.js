@@ -220,6 +220,8 @@ test("Orders enforce valid total math and terminal state lock", async () => {
     contactNumber: "09171234567",
     shippingAddress: "123 Pier Rd, Manila",
     paymentMethod: "COD",
+    paymentRef: "",
+    paymentStatus: "unpaid",
     itemsSummary: "2x Kuro Carbon Spinning Rod 7ft",
     itemLines: ["2x Kuro Carbon Spinning Rod 7ft (₱4,998)"],
     itemCount: 2,
@@ -288,5 +290,65 @@ test("Orders enforce valid total math and terminal state lock", async () => {
   // Orders cannot be deleted
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).collection("orders").doc("order_1").delete()
+  );
+});
+
+test("GCash orders auto-approve with reference number and sellerPayment enforces owner-write", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  const gcashBase = {
+    userId: ALICE_UID,
+    orderNumber: "OBT-998877",
+    buyerName: "Alice Santos",
+    contactNumber: "09171234567",
+    shippingAddress: "123 Pier Rd, Manila",
+    paymentMethod: "GCash",
+    paymentRef: "1023456789012",
+    paymentStatus: "approved",
+    itemsSummary: "1x Trench SW 4000",
+    itemLines: ["1x Trench SW 4000 (₱3,250)"],
+    itemCount: 1,
+    subtotalPhp: 3250,
+    shippingPhp: 0,
+    totalPhp: 3250,
+    status: "pending",
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  // GCash without valid ref fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("orders").doc("gcash_noref").set({
+      ...gcashBase,
+      paymentRef: "123",
+    })
+  );
+
+  // GCash with valid ref and approved status succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("orders").doc("gcash_ok").set(gcashBase)
+  );
+
+  // Seller publishes GCash QR profile
+  await assertSucceeds(
+    aliceDb.collection("sellerPayment").doc(ALICE_UID).set({
+      sellerId: ALICE_UID,
+      gcashName: "Alice Tackle",
+      gcashNumber: "09171234567",
+      gcashQrBase64: "",
+      updatedAt: now,
+    })
+  );
+
+  // Signed-in buyer can read seller's payment QR by ID, but cannot list or modify
+  await assertSucceeds(bobDb.collection("sellerPayment").doc(ALICE_UID).get());
+  await assertFails(bobDb.collection("sellerPayment").get());
+  await assertFails(
+    bobDb.collection("sellerPayment").doc(ALICE_UID).update({
+      gcashNumber: "09999999999",
+      updatedAt: new Date(Date.now() - 1000),
+    })
   );
 });

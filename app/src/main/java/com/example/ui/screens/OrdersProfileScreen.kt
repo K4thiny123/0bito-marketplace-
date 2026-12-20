@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,14 +29,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -53,11 +61,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -70,9 +81,16 @@ import com.example.data.FavoriteItem
 import com.example.data.GearConstants
 import com.example.data.OrderRecord
 import com.example.data.OrderStatus
+import com.example.data.PaymentStatus
+import com.example.data.SellerPaymentProfile
 import com.example.data.UserProfile
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.OrderStatusChip
+import com.example.ui.components.QrCodeZoomDialog
+import com.example.ui.components.decodeBase64ToImageBitmap
+import com.example.ui.components.encodeImageUriToBase64
+import com.example.ui.theme.SuccessGreen
+import kotlinx.coroutines.launch
 
 @Composable
 fun OrdersScreen(
@@ -239,6 +257,40 @@ fun OrdersScreen(
                                 )
                             }
 
+                            if (order.paymentStatus == PaymentStatus.APPROVED.wireValue || order.paymentRef.isNotBlank()) {
+                                Surface(
+                                    color = SuccessGreen.copy(alpha = 0.12f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Verified,
+                                            contentDescription = "Payment auto-approved",
+                                            tint = SuccessGreen,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = buildString {
+                                                append("Paid • Auto-Approved")
+                                                if (order.paymentRef.isNotBlank()) {
+                                                    append("  •  Ref: ${order.paymentRef}")
+                                                }
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = SuccessGreen,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+
                             val nextStatus = when (status) {
                                 OrderStatus.PENDING -> OrderStatus.PACKED to "Mark Packed"
                                 OrderStatus.PACKED -> OrderStatus.SHIPPED to "Mark Shipped"
@@ -285,17 +337,46 @@ fun ProfileScreen(
     email: String,
     initialDisplayName: String,
     profile: UserProfile?,
+    paymentProfile: SellerPaymentProfile?,
     favorites: List<FavoriteItem>,
     listingCount: Int,
     orderCount: Int,
     isBusy: Boolean,
     onSaveProfile: (displayName: String, shopName: String, phone: String, address: String) -> Unit,
+    onSavePaymentProfile: (gcashName: String, gcashNumber: String, gcashQrBase64: String) -> Unit,
     onSignOut: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var displayName by remember { mutableStateOf(profile?.displayName?.ifBlank { initialDisplayName } ?: initialDisplayName) }
     var shopName by remember { mutableStateOf(profile?.shopName.orEmpty()) }
     var phone by remember { mutableStateOf(profile?.phone.orEmpty()) }
     var address by remember { mutableStateOf(profile?.address.orEmpty()) }
+
+    var gcashName by remember { mutableStateOf(paymentProfile?.gcashName.orEmpty()) }
+    var gcashNumber by remember { mutableStateOf(paymentProfile?.gcashNumber.orEmpty()) }
+    var gcashQrBase64 by remember { mutableStateOf(paymentProfile?.gcashQrBase64.orEmpty()) }
+    var qrEncoding by remember { mutableStateOf(false) }
+    var qrError by remember { mutableStateOf<String?>(null) }
+    var showQrZoom by remember { mutableStateOf(false) }
+
+    val qrPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                qrEncoding = true
+                qrError = null
+                val encoded = encodeImageUriToBase64(context, uri)
+                qrEncoding = false
+                if (encoded != null) {
+                    gcashQrBase64 = encoded
+                } else {
+                    qrError = "Could not process that image. Please pick a smaller QR screenshot."
+                }
+            }
+        }
+    }
 
     LaunchedEffect(profile) {
         if (profile != null) {
@@ -303,6 +384,14 @@ fun ProfileScreen(
             shopName = profile.shopName
             phone = profile.phone
             address = profile.address
+        }
+    }
+
+    LaunchedEffect(paymentProfile) {
+        if (paymentProfile != null) {
+            gcashName = paymentProfile.gcashName
+            gcashNumber = paymentProfile.gcashNumber
+            gcashQrBase64 = paymentProfile.gcashQrBase64
         }
     }
 
@@ -484,6 +573,170 @@ fun ProfileScreen(
                     }
                 }
             }
+        }
+
+        // Seller GCash QR Setup Card
+        val previewQrBitmap = remember(gcashQrBase64) {
+            gcashQrBase64.takeIf { it.isNotBlank() }?.let { decodeBase64ToImageBitmap(it) }
+        }
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.QrCode2,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Column {
+                        Text(
+                            text = "GCash QR Setup (Seller)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Shown to buyers when they select GCash at checkout",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = gcashName,
+                    onValueChange = { gcashName = it },
+                    label = { Text("GCash Account Name") },
+                    placeholder = { Text("e.g., Juan Dela Cruz") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = gcashNumber,
+                    onValueChange = { gcashNumber = it },
+                    label = { Text("GCash Mobile Number") },
+                    placeholder = { Text("09XX XXX XXXX") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (previewQrBitmap != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Image(
+                            bitmap = previewQrBitmap,
+                            contentDescription = "Your uploaded GCash QR code",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(92.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .clickable { showQrZoom = true }
+                                .padding(6.dp)
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "GCash QR Ready",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = SuccessGreen,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Tap image to preview full size",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            TextButton(
+                                onClick = { gcashQrBase64 = "" },
+                                contentPadding = PaddingValues(0.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Remove QR", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        qrPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    enabled = !qrEncoding && !isBusy,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("upload_gcash_qr_button")
+                ) {
+                    if (qrEncoding) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Processing QR...")
+                    } else {
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (previewQrBitmap != null) "Replace GCash QR Photo" else "Upload GCash QR Photo")
+                    }
+                }
+
+                if (qrError != null) {
+                    Text(
+                        text = qrError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                Button(
+                    onClick = { onSavePaymentProfile(gcashName, gcashNumber, gcashQrBase64) },
+                    enabled = !isBusy && !qrEncoding,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("save_gcash_button")
+                ) {
+                    Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Save GCash Setup", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+
+        if (showQrZoom && previewQrBitmap != null) {
+            QrCodeZoomDialog(
+                title = "My GCash QR",
+                subtitle = listOf(gcashName, gcashNumber).filter { it.isNotBlank() }.joinToString(" • "),
+                bitmap = previewQrBitmap,
+                onDismiss = { showQrZoom = false }
+            )
         }
 
         OutlinedButton(

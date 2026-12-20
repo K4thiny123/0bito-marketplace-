@@ -10,6 +10,7 @@ import com.example.data.ObitoOfficialCatalog
 import com.example.data.OrderRecord
 import com.example.data.OrderStatus
 import com.example.data.Product
+import com.example.data.SellerPaymentProfile
 import com.example.data.UiState
 import com.example.data.UserProfile
 import com.example.data.friendlyFirestoreMessage
@@ -91,6 +92,26 @@ class MarketplaceViewModel(
         "Unable to load account profile.",
         repository.observeUserProfile()
     )
+
+    val myPaymentProfileState: StateFlow<UiState<SellerPaymentProfile?>> = unwrapAndCatch(
+        "Unable to load GCash payment setup.",
+        repository.observeMySellerPaymentProfile()
+    )
+
+    private val _checkoutSellerPayment = MutableStateFlow<SellerPaymentProfile?>(null)
+    val checkoutSellerPayment: StateFlow<SellerPaymentProfile?> = _checkoutSellerPayment.asStateFlow()
+
+    fun loadSellerPaymentForCheckout(sellerId: String) {
+        viewModelScope.launch {
+            val loaded = if (sellerId.isNotBlank() && sellerId != GearConstants.OFFICIAL_SELLER_ID) {
+                repository.getSellerPaymentProfile(sellerId)
+            } else {
+                null
+            }
+            // Fall back to the signed-in seller's own QR when buying official/self items
+            _checkoutSellerPayment.value = loaded ?: (myPaymentProfileState.value as? UiState.Success)?.data
+        }
+    }
 
     val catalogProducts: StateFlow<List<Product>> = combine(
         liveProductsState,
@@ -208,6 +229,7 @@ class MarketplaceViewModel(
         contactNumber: String,
         shippingAddress: String,
         paymentMethod: String,
+        paymentRef: String = "",
         onSuccess: (String) -> Unit
     ) {
         viewModelScope.launch {
@@ -217,12 +239,17 @@ class MarketplaceViewModel(
                 buyerName = buyerName,
                 contactNumber = contactNumber,
                 shippingAddress = shippingAddress,
-                paymentMethod = paymentMethod
+                paymentMethod = paymentMethod,
+                paymentRef = paymentRef
             )
             _isBusy.value = false
             result.fold(
                 onSuccess = { orderNumber ->
-                    _snackbarMessage.value = "Order $orderNumber placed!"
+                    _snackbarMessage.value = if (paymentMethod == "GCash") {
+                        "Order $orderNumber placed • GCash Payment Auto-Approved!"
+                    } else {
+                        "Order $orderNumber placed!"
+                    }
                     onSuccess(orderNumber)
                 },
                 onFailure = { err ->
@@ -337,6 +364,28 @@ class MarketplaceViewModel(
                 },
                 onFailure = { err ->
                     _snackbarMessage.value = friendlyFirestoreMessage(err, err.message ?: "Could not save profile.")
+                }
+            )
+        }
+    }
+
+    fun saveSellerPayment(
+        gcashName: String,
+        gcashNumber: String,
+        gcashQrBase64: String,
+        onSaved: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.saveSellerPaymentProfile(gcashName, gcashNumber, gcashQrBase64)
+            _isBusy.value = false
+            result.fold(
+                onSuccess = {
+                    _snackbarMessage.value = "GCash QR & payment details saved!"
+                    onSaved()
+                },
+                onFailure = { err ->
+                    _snackbarMessage.value = friendlyFirestoreMessage(err, err.message ?: "Could not save GCash details.")
                 }
             )
         }
