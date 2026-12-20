@@ -591,14 +591,20 @@ class MarketplaceRepository(private val db: FirebaseFirestore) {
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             val userSnap = userOrderRef.get().await()
-            val storeSnap = storeOrderRef.get().await()
+            val storeExists = try {
+                storeOrderRef.get().await().exists()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
             val batch = db.batch()
             var hasWrites = false
             if (userSnap.exists()) {
                 batch.update(userOrderRef, updatePayload)
                 hasWrites = true
             }
-            if (storeSnap.exists()) {
+            if (storeExists) {
                 batch.update(storeOrderRef, updatePayload)
                 hasWrites = true
             }

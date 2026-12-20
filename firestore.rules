@@ -308,7 +308,15 @@ service cloud.firestore {
 
     // --- LIVE BUYER CART ACTIVITY (OWNER-ADMIN LIVE READ, BUYER WRITES OWN ONLY) ---
     match /cartActivity/{activityId} {
-      allow get: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      function isOwnCartActivityId() {
+        return isSignedIn() &&
+               activityId.size() > request.auth.uid.size() + 1 &&
+               activityId[0:request.auth.uid.size() + 1] == request.auth.uid + '_';
+      }
+
+      allow get: if isAdmin() ||
+                    (resource != null && isSignedIn() && existing().userId == request.auth.uid) ||
+                    (resource == null && isOwnCartActivityId());
       allow list: if isAdmin();
 
       allow create: if isSignedIn() &&
@@ -327,7 +335,8 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly(['buyerName', 'buyerEmail', 'quantity', 'pricePhp', 'title', 'updatedAt']) &&
                        isValidCartActivity(incoming());
 
-      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+      allow delete: if (resource != null && isSignedIn() && existing().userId == request.auth.uid) ||
+                       (resource == null && isOwnCartActivityId());
     }
 
     // --- STORE ORDERS MIRROR (OWNER-ADMIN LIVE READ ALL, BUYER CREATES & READS OWN) ---

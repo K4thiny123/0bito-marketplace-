@@ -411,6 +411,14 @@ test("Remote buyer cartActivity and storeOrders are live for owner and blocked f
   const now = new Date(Date.now() - 2000);
   const actId = `${BOB_UID}_obito_rod_1`;
 
+  // Buyer CAN get and delete their own non-existent cartActivity doc (first-time Add to Cart / legacy cleanup)
+  await assertSucceeds(buyerDb.collection("cartActivity").doc(actId).get());
+  await assertSucceeds(buyerDb.collection("cartActivity").doc(actId).delete());
+
+  // Other buyer CANNOT get or delete Bob's non-existent cartActivity doc
+  await assertFails(otherDb.collection("cartActivity").doc(actId).get());
+  await assertFails(otherDb.collection("cartActivity").doc(actId).delete());
+
   // Buyer writes own cartActivity mirror
   await assertSucceeds(
     buyerDb.collection("cartActivity").doc(actId).set({
