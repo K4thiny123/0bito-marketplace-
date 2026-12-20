@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://k4thiny123.github.io/0bito-marketplace-/sitemap.xml
